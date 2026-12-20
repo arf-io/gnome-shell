@@ -100,6 +100,7 @@ import Meta from 'gi://Meta';
 import * as Signals from '../misc/signals.js';
 
 import * as LoginManager from '../misc/loginManager.js';
+import * as LiveWallpaper from './liveWallpaper.js';
 import * as Main from './main.js';
 import * as Params from '../misc/params.js';
 
@@ -396,6 +397,8 @@ const Background = GObject.registerClass({
             settings: null,
             file: null,
             style: null,
+            still: false,
+            liveSibling: null,
         });
 
         super._init({meta_display: global.display});
@@ -403,6 +406,11 @@ const Background = GObject.registerClass({
         this._settings = params.settings;
         this._file = params.file;
         this._style = params.style;
+        // A still background (lock screen) shows a live wallpaper as a copy of
+        // the frame its live sibling (the desktop's) currently shows.
+        this._still = params.still;
+        this._liveSibling = params.liveSibling;
+        this._live = null;
         this._monitorIndex = params.monitorIndex;
         this._layoutManager = params.layoutManager;
         this._fileWatches = {};
@@ -438,6 +446,9 @@ const Background = GObject.registerClass({
     destroy() {
         this._cancellable.cancel();
         this._removeAnimationTimeout();
+
+        if (this._live && !this._still)
+            this._stopLive();
 
         let i;
         const keys = Object.keys(this._fileWatches);
@@ -631,6 +642,11 @@ const Background = GObject.registerClass({
     }
 
     async _loadImage(file) {
+        // Live and dynamic wallpapers fall back to an image after an await:
+        // the background may have been destroyed (replaced) in the meantime
+        if (this._cancellable.is_cancelled())
+            return;
+
         this._watchFile(file);
 
         const cache = getBackgroundTextureCache();
@@ -660,10 +676,63 @@ const Background = GObject.registerClass({
         }
 
         const contentType = info.get_content_type();
-        if (contentType === 'application/xml')
+
+        let live = null;
+        try {
+            live = await LiveWallpaper.resolve(file, contentType, this._cancellable);
+        } catch (e) {
+            if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                return;
+            logError(e, 'Failed to load live wallpaper');
+            await this._loadImage(this._getDefaultPicture());
+            return;
+        }
+
+        if (live)
+            await this._loadLive(live);
+        else if (contentType === 'application/xml')
             this._loadAnimation(file);
         else
             await this._loadImage(file);
+    }
+
+    _getDefaultPicture() {
+        const uri = this._settings.get_default_value(PICTURE_URI_KEY).unpack();
+        return Gio.File.new_for_commandline_arg(uri);
+    }
+
+    async _loadLive(live) {
+        this._live = live;
+
+        if (this._still) {
+            const sibling = this._liveSibling?.();
+            const frame = sibling?.get_frame(this._monitorIndex);
+            if (frame) {
+                this.set_texture(frame, GDesktopEnums.BackgroundStyle.STRETCHED,
+                    sibling.get_color_state());
+                this._setLoaded();
+                return;
+            }
+        }
+
+        // The still image first: shown until the first live frame, on the
+        // lock screen, and whenever the live source is broken.
+        await this._loadImage(live.fallback ?? this._getDefaultPicture());
+
+        if (this._still || this._cancellable.is_cancelled())
+            return;
+
+        this._startLive();
+    }
+
+    _startLive() {
+        if (LiveWallpaper.runsInHelper(this._live))
+            LiveWallpaper.getManager().attach(this, this._monitorIndex, this._live);
+    }
+
+    _stopLive() {
+        if (LiveWallpaper.runsInHelper(this._live))
+            LiveWallpaper.getManager().detach(this);
     }
 
     _load() {
@@ -711,6 +780,7 @@ class BackgroundSource {
         this._overrideImage = GLib.getenv('SHELL_BACKGROUND_IMAGE');
         this._settings = new Gio.Settings({schema_id: settingsSchema});
         this._backgrounds = [];
+        this._stillBackgrounds = [];
 
         const monitorManager = global.backend.get_monitor_manager();
         this._monitorsChangedId =
@@ -721,20 +791,22 @@ class BackgroundSource {
     }
 
     _onMonitorsChanged() {
-        for (const monitorIndex in this._backgrounds) {
-            const background = this._backgrounds[monitorIndex];
+        for (const backgrounds of [this._backgrounds, this._stillBackgrounds]) {
+            for (const monitorIndex in backgrounds) {
+                const background = backgrounds[monitorIndex];
 
-            if (monitorIndex < this._layoutManager.monitors.length) {
-                background.updateResolution();
-            } else {
-                background.disconnect(background._changedId);
-                background.destroy();
-                delete this._backgrounds[monitorIndex];
+                if (monitorIndex < this._layoutManager.monitors.length) {
+                    background.updateResolution();
+                } else {
+                    background.disconnect(background._changedId);
+                    background.destroy();
+                    delete backgrounds[monitorIndex];
+                }
             }
         }
     }
 
-    getBackground(monitorIndex) {
+    getBackground(monitorIndex, still = false) {
         let file = null;
         let style;
 
@@ -758,45 +830,57 @@ class BackgroundSource {
             }
         }
 
-        // Animated backgrounds are (potentially) per-monitor, since
-        // they can have variants that depend on the aspect ratio and
-        // size of the monitor; for other backgrounds we can use the
-        // same background object for all monitors.
-        if (file == null || !file.get_basename().endsWith('.xml'))
+        // Animated and live backgrounds are (potentially) per-monitor,
+        // since they can have variants that depend on the aspect ratio and
+        // size of the monitor, or render at the monitor's size; for other
+        // backgrounds we can use the same background object for all monitors.
+        const live = LiveWallpaper.isCandidate(file);
+        if (file == null || !(file.get_basename().endsWith('.xml') || live))
             monitorIndex = 0;
 
-        if (!(monitorIndex in this._backgrounds)) {
+        // Only live wallpapers have a distinct still variant
+        if (!live)
+            still = false;
+
+        const backgrounds = still ? this._stillBackgrounds : this._backgrounds;
+
+        if (!(monitorIndex in backgrounds)) {
             const background = new Background({
                 monitorIndex,
                 layoutManager: this._layoutManager,
                 settings: this._settings,
                 file,
                 style,
+                still,
+                liveSibling: () => this._backgrounds?.[monitorIndex],
             });
 
             background._changedId = background.connect('bg-changed', () => {
                 background.disconnect(background._changedId);
                 background.destroy();
-                delete this._backgrounds[monitorIndex];
+                delete backgrounds[monitorIndex];
             });
 
-            this._backgrounds[monitorIndex] = background;
+            backgrounds[monitorIndex] = background;
         }
 
-        return this._backgrounds[monitorIndex];
+        return backgrounds[monitorIndex];
     }
 
     destroy() {
         const monitorManager = global.backend.get_monitor_manager();
         monitorManager.disconnect(this._monitorsChangedId);
 
-        for (const monitorIndex in this._backgrounds) {
-            const background = this._backgrounds[monitorIndex];
-            background.disconnect(background._changedId);
-            background.destroy();
+        for (const backgrounds of [this._backgrounds, this._stillBackgrounds]) {
+            for (const monitorIndex in backgrounds) {
+                const background = backgrounds[monitorIndex];
+                background.disconnect(background._changedId);
+                background.destroy();
+            }
         }
 
         this._backgrounds = null;
+        this._stillBackgrounds = null;
     }
 }
 
@@ -850,6 +934,8 @@ export class BackgroundManager extends Signals.EventEmitter {
             controlPosition: true,
             settingsSchema: BACKGROUND_SCHEMA,
             useContentSize: true,
+            // Show a still frame of live wallpapers (lock screen)
+            still: false,
         });
 
         const cache = getBackgroundCache();
@@ -862,6 +948,7 @@ export class BackgroundManager extends Signals.EventEmitter {
         this._monitorIndex = params.monitorIndex;
         this._controlPosition = params.controlPosition;
         this._useContentSize = params.useContentSize;
+        this._still = params.still;
 
         this.backgroundActor = this._createBackgroundActor();
         this._newBackgroundActor = null;
@@ -937,7 +1024,8 @@ export class BackgroundManager extends Signals.EventEmitter {
     }
 
     _createBackgroundActor() {
-        const background = this._backgroundSource.getBackground(this._monitorIndex);
+        const background = this._backgroundSource.getBackground(this._monitorIndex,
+            this._still);
         const backgroundActor = new Meta.BackgroundActor({
             meta_display: global.display,
             monitor: this._monitorIndex,

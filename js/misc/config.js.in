@@ -17,6 +17,8 @@ export const LIBEXECDIR = '@libexecdir@';
 export const PKGDATADIR = '@datadir@/@PACKAGE_NAME@';
 /* g-i package versions */
 export const LIBMUTTER_API_VERSION = '@LIBMUTTER_API_VERSION@';
+/* the gjs interpreter, for helper processes */
+export const GJS = '@GJS@';
 
 export const HAVE_BLUETOOTH = pkg.checkSymbol('GnomeBluetooth', '3.0',
     'Client.default_adapter_state');
