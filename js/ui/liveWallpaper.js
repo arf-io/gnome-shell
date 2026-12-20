@@ -67,6 +67,9 @@ function _hasSuffix(name, suffixes) {
 /**
  * Whether a picture-uri file may be a live wallpaper, judged by its name only
  * (synchronous: used to decide whether every monitor needs its own background).
+ * A file without any extension may be one too: the wallpaper portal ("Set as
+ * Background" in Loupe or Files) copies the file to ~/.config/background, and
+ * resolve() then goes by its content type (video, HEIF only).
  *
  * @param {Gio.File} file
  * @returns {boolean}
@@ -75,9 +78,11 @@ export function isCandidate(file) {
     const name = file?.get_basename();
     if (!name)
         return false;
-    return _hasSuffix(name, [DESCRIPTOR_SUFFIX, ...VIDEO_SUFFIXES,
-        ...SHADER_SUFFIXES, ...DYNAMIC_SUFFIXES]);
+    return !name.includes('.') ||
+        _hasSuffix(name, [DESCRIPTOR_SUFFIX, ...VIDEO_SUFFIXES,
+            ...SHADER_SUFFIXES, ...DYNAMIC_SUFFIXES]);
 }
+
 
 function _resolveRelative(base, value) {
     if (!value)
@@ -149,6 +154,14 @@ export async function resolve(file, contentType, cancellable) {
         return {kind: Kind.SHADER, uri: file.get_uri(), fallback: null, interactive: false};
 
     if (_hasSuffix(name, DYNAMIC_SUFFIXES))
+        return {kind: Kind.DYNAMIC, uri: file.get_uri(), fallback: null, interactive: false};
+
+    // No known suffix (e.g. the wallpaper portal's ~/.config/background,
+    // whose bytes any portal client may provide): only media types, by
+    // content. Shaders (code for the compositor) and descriptors (web pages)
+    // are never taken from a file without their suffix.
+    if (!name.includes('.') &&
+        (contentType === 'image/heif' || contentType === 'image/heic'))
         return {kind: Kind.DYNAMIC, uri: file.get_uri(), fallback: null, interactive: false};
 
     return null;
