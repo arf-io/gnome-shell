@@ -89,6 +89,7 @@
     <file>ui/kbdA11yDialog.js</file>
     <file>ui/keyboard.js</file>
     <file>ui/layout.js</file>
+    <file>ui/liveWallpaper.js</file>
     <file>ui/lightbox.js</file>
     <file>ui/listModes.js</file>
     <file>ui/locatePointer.js</file>

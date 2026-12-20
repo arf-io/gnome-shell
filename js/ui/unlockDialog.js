@@ -848,6 +848,7 @@ export const UnlockDialog = GObject.registerClass({
             container: widget,
             monitorIndex,
             controlPosition: false,
+            still: true,
         });
 
         this._bgManagers.push(bgManager);

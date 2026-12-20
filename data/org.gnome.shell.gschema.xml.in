@@ -373,4 +373,66 @@
       <default>[]</default>
     </key>
   </schema>
+  <schema id="org.gnome.shell.live-wallpaper" path="/org/gnome/shell/live-wallpaper/"
+          gettext-domain="@GETTEXT_PACKAGE@">
+    <key name="enabled" type="b">
+      <default>true</default>
+      <summary>Animate live wallpapers</summary>
+      <description>
+        When false, a live wallpaper (video, shader, web page or dynamic
+        HEIC) selected in org.gnome.desktop.background is shown as a still
+        image.
+      </description>
+    </key>
+    <key name="pause-on-battery" type="b">
+      <default>true</default>
+      <summary>Pause live wallpapers on battery power</summary>
+    </key>
+    <key name="pause-when-hidden" type="b">
+      <default>true</default>
+      <summary>Pause live wallpapers while nothing shows them</summary>
+      <description>
+        Pause while the wallpaper is fully covered (for instance by a
+        fullscreen window) or the screen is locked.
+      </description>
+    </key>
+    <key name="shader-max-fps" type="i">
+      <range min="1" max="240"/>
+      <default>30</default>
+      <summary>Frame rate cap for shader wallpapers</summary>
+    </key>
+    <key name="shader-render-scale" type="d">
+      <range min="0.1" max="1.0"/>
+      <default>0.5</default>
+      <summary>Resolution scale for shader wallpapers</summary>
+      <description>
+        Shaders render at this fraction of the monitor resolution and are
+        scaled up, so that a heavy shader cannot slow the desktop down.
+      </description>
+    </key>
+    <key name="web-allow-interactive" type="b">
+      <default>false</default>
+      <summary>Allow interactive web wallpapers</summary>
+      <description>
+        A web wallpaper receives pointer input only if its descriptor asks
+        for it (Interactive=true) and this is enabled.
+      </description>
+    </key>
+    <key name="location" type="m(dd)">
+      <default>nothing</default>
+      <summary>Location (latitude, longitude) for solar dynamic wallpapers</summary>
+      <description>
+        Degrees north and east. Used when use-geoclue is false or GeoClue
+        gives no location.
+      </description>
+    </key>
+    <key name="use-geoclue" type="b">
+      <default>true</default>
+      <summary>Locate solar dynamic wallpapers with GeoClue</summary>
+      <description>
+        Without a location (neither GeoClue nor the location key), solar
+        dynamic HEIC wallpapers follow their time-of-day (h24) schedule.
+      </description>
+    </key>
+  </schema>
 </schemalist>

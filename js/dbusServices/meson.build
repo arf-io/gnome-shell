@@ -42,3 +42,28 @@ foreach service, dir : dbus_services
     install_dir: pkgdatadir
   )
 endforeach
+
+# Not a D-Bus service: the live wallpaper helper is a Wayland client that
+# gnome-shell itself launches (js/ui/liveWallpaper.js), so it has no .service
+# file, just the same launcher.
+helpers = {
+  'org.gnome.Shell.LiveWallpaper': 'liveWallpaper',
+}
+
+foreach helper, dir : helpers
+  configure_file(
+    input: 'dbus-service.in',
+    output: helper,
+    configuration: launcherconf,
+    install_dir: pkgdatadir,
+  )
+
+  gnome.compile_resources(
+    helper + '.src',
+    helper + '.src.gresource.xml',
+    source_dir: ['.', '..', dir, config_dir],
+    gresource_bundle: true,
+    install: true,
+    install_dir: pkgdatadir
+  )
+endforeach
