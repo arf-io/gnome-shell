@@ -18,6 +18,8 @@
 //                             first frame, broken source, animations disabled)
 //   Interactive=false         web only: pointer input, also needs the
 //                             org.gnome.shell.live-wallpaper web-allow-interactive setting
+//   MaxFPS=30                 shader only: overrides shader-max-fps
+//   RenderScale=0.5           shader only: overrides shader-render-scale
 //
 // Videos (video/*), shaders (*.frag, *.glsl) and Apple dynamic HEIC files can
 // also be set directly as picture-uri.
@@ -119,6 +121,8 @@ async function _loadDescriptor(file, cancellable) {
         uri,
         fallback: _resolveRelative(file, get('Fallback')),
         interactive: get('Interactive', 'get_boolean') ?? false,
+        maxFps: get('MaxFPS', 'get_integer'),
+        renderScale: get('RenderScale', 'get_double'),
         descriptor: file,
     };
 }
@@ -180,7 +184,17 @@ class LiveWallpaperManager extends Signals.EventEmitter {
         super();
 
         this._settings = new Gio.Settings({schema_id: LIVE_SCHEMA});
-        this._settings.connect('changed', () => this._updatePolicy());
+        this._settings.connect('changed', (s, key) => {
+            if (key.startsWith('shader-')) {
+                for (const [background, local] of this._locals)
+                    this.applyShaderParams(background, local.live);
+            }
+            this._updatePolicy();
+        });
+
+        // Live backgrounds rendered in the compositor (shaders):
+        // Meta.Background -> {monitorIndex, live, paused}
+        this._locals = new Map();
 
         this._sources = new Map(); // key -> {id, kind, uri, state}
         this._outputs = new Map(); // monitor index -> Output
@@ -317,6 +331,43 @@ class LiveWallpaperManager extends Signals.EventEmitter {
             }
         }
         this._updatePolicy();
+    }
+
+    /**
+     * Applies the shader frame rate cap and render scale (descriptor, else
+     * settings) to a shader background.
+     *
+     * @param {Meta.Background} background
+     * @param {object} live the result of resolve()
+     */
+    applyShaderParams(background, live) {
+        background.set_shader_params(
+            live.maxFps ?? this._settings.get_int('shader-max-fps'),
+            live.renderScale ?? this._settings.get_double('shader-render-scale'));
+    }
+
+    /**
+     * Applies the pause policy to a live background rendered in the
+     * compositor (shader).
+     *
+     * @param {Meta.Background} background
+     * @param {number} monitorIndex
+     * @param {object} live the result of resolve()
+     */
+    attachLocal(background, monitorIndex, live) {
+        this._locals.set(background, {monitorIndex, live, paused: false});
+        background.connectObject('notify::occluded',
+            () => this._updatePolicy(), this);
+        this._updatePolicy();
+    }
+
+    /**
+     * @param {Meta.Background} background
+     */
+    detachLocal(background) {
+        if (!this._locals.delete(background))
+            return;
+        background.disconnectObject(this);
     }
 
     _detachAll(output) {
@@ -668,6 +719,20 @@ class LiveWallpaperManager extends Signals.EventEmitter {
         const locked = this._isLocked();
         const pauseAll = !enabled || locked || (pauseOnBattery && this._onBattery);
 
+        for (const [background, local] of this._locals) {
+            const hidden = pauseWhenHidden &&
+                (global.display.get_monitor_in_fullscreen(local.monitorIndex) ||
+                 background.occluded);
+            const paused = pauseAll || hidden;
+            if (paused !== local.paused) {
+                local.paused = paused;
+                background.set_shader_paused(paused);
+                this._log(`${paused ? 'paused' : 'resumed'} shader on monitor ${local.monitorIndex}` +
+                    ` (enabled=${enabled} locked=${locked} battery=${this._onBattery}` +
+                    ` hidden=${hidden})`);
+            }
+        }
+
         for (const output of this._outputs.values()) {
             const backgrounds = [...output.backgrounds];
             const hidden = pauseWhenHidden &&
@@ -719,7 +784,16 @@ class LiveWallpaperManager extends Signals.EventEmitter {
                 interactive: output.interactive,
             };
         }
+        const shaders = {};
+        for (const [background, local] of this._locals) {
+            const state = shaders[local.monitorIndex] ??=
+                {source: local.live.uri, backgrounds: 0, paused: true, occluded: []};
+            state.backgrounds++;
+            state.paused &&= local.paused;
+            state.occluded.push(background.occluded);
+        }
         return {
+            shaders,
             helperPid: this._client?.get_pid() ?? 0,
             helperReady: this._helperReady,
             crashes: this._crashes,

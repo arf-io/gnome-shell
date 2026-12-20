@@ -728,11 +728,46 @@ const Background = GObject.registerClass({
     _startLive() {
         if (LiveWallpaper.runsInHelper(this._live))
             LiveWallpaper.getManager().attach(this, this._monitorIndex, this._live);
+        else if (this._live.kind === LiveWallpaper.Kind.SHADER)
+            this._startShader().catch(logError);
     }
 
     _stopLive() {
-        if (LiveWallpaper.runsInHelper(this._live))
+        if (LiveWallpaper.runsInHelper(this._live)) {
             LiveWallpaper.getManager().detach(this);
+        } else if (this._live.kind === LiveWallpaper.Kind.SHADER) {
+            LiveWallpaper.getManager().detachLocal(this);
+            this.set_shader(null);
+        }
+    }
+
+    async _startShader() {
+        const file = Gio.File.new_for_uri(this._live.uri);
+        let source;
+        try {
+            const [bytes] = await file.load_contents_async(this._cancellable);
+            source = new TextDecoder().decode(bytes);
+        } catch (e) {
+            if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                logError(e, `Failed to load shader wallpaper ${this._live.uri}`);
+            return;
+        }
+
+        if (this._cancellable.is_cancelled())
+            return;
+
+        // Rendered in the compositor: the manager applies the frame rate cap,
+        // render scale and pause policy.
+        const manager = LiveWallpaper.getManager();
+        manager.applyShaderParams(this, this._live);
+        try {
+            this.set_shader(source);
+        } catch (e) {
+            // Stay on the still image
+            console.warn(`Shader wallpaper ${this._live.uri} cannot be used: ${e.message}`);
+            return;
+        }
+        manager.attachLocal(this, this._monitorIndex, this._live);
     }
 
     _load() {
