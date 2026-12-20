@@ -185,6 +185,8 @@ class LiveWallpaperManager extends Signals.EventEmitter {
 
         this._settings = new Gio.Settings({schema_id: LIVE_SCHEMA});
         this._settings.connect('changed', (s, key) => {
+            if (key === 'location' || key === 'use-geoclue')
+                this.emit('location-changed');
             if (key.startsWith('shader-')) {
                 for (const [background, local] of this._locals)
                     this.applyShaderParams(background, local.live);
@@ -255,6 +257,57 @@ class LiveWallpaperManager extends Signals.EventEmitter {
 
     get settings() {
         return this._settings;
+    }
+
+    /**
+     * Where the user is, for solar dynamic wallpapers: the location setting,
+     * else GeoClue (if use-geoclue), else null (an idealized sun path is used).
+     * Emits 'location-changed' when it becomes known or changes.
+     *
+     * @returns {{latitude: number, longitude: number}|null}
+     */
+    getLocation() {
+        const value = this._settings.get_value('location').deepUnpack();
+        if (value) {
+            const [latitude, longitude] = value;
+            return {latitude, longitude};
+        }
+
+        if (!this._settings.get_boolean('use-geoclue'))
+            return null;
+
+        this._ensureGeoclue();
+        return this._geoclueLocation ?? null;
+    }
+
+    _ensureGeoclue() {
+        if (this._geoclueStarted)
+            return;
+        this._geoclueStarted = true;
+
+        import('gi://Geoclue').then(({default: Geoclue}) => {
+            Geoclue.Simple.new('org.gnome.Shell', Geoclue.AccuracyLevel.CITY, null,
+                (o, res) => {
+                    try {
+                        this._geoclue = Geoclue.Simple.new_finish(res);
+                    } catch (e) {
+                        this._log(`no GeoClue location: ${e.message}`);
+                        return;
+                    }
+                    const update = () => {
+                        const location = this._geoclue.get_location();
+                        if (!location)
+                            return;
+                        this._geoclueLocation = {
+                            latitude: location.latitude,
+                            longitude: location.longitude,
+                        };
+                        this.emit('location-changed');
+                    };
+                    this._geoclue.connect('notify::location', update);
+                    update();
+                });
+        }).catch(e => this._log(`no GeoClue: ${e.message}`));
     }
 
     /**
