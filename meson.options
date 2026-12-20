@@ -45,3 +45,9 @@ option('systemd',
   value: true,
   description: 'Enable systemd integration'
 )
+
+option('dynamic_wallpapers',
+  type: 'feature',
+  value: 'auto',
+  description: 'Dynamic (Apple HEIC) wallpapers, needs libheif'
+)

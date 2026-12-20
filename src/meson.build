@@ -299,6 +299,16 @@ if have_portal_helper
   )
 endif
 
+libheif_dep = dependency('libheif', version: '>= 1.19', required: get_option('dynamic_wallpapers'))
+if libheif_dep.found()
+  executable('gnome-shell-dynamic-wallpaper', 'gnome-shell-dynamic-wallpaper.c',
+    dependencies: [libheif_dep, cairo_dep, gio_dep],
+    include_directories: [conf_inc],
+    install_dir: libexecdir,
+    install: true
+  )
+endif
+
 gnome_shell_perf_helper = executable('gnome-shell-perf-helper', 'shell-perf-helper.c', js_resources,
   dependencies: [gtk_dep, gio_dep, m_dep],
   include_directories: [conf_inc],

@@ -98,6 +98,8 @@ import GnomeBG from 'gi://GnomeBG';
 import GnomeDesktop from 'gi://GnomeDesktop';
 import Meta from 'gi://Meta';
 import * as Signals from '../misc/signals.js';
+import * as Config from '../misc/config.js';
+import * as DynamicWallpaper from '../misc/dynamicWallpaper.js';
 
 import * as LoginManager from '../misc/loginManager.js';
 import * as LiveWallpaper from './liveWallpaper.js';
@@ -387,6 +389,88 @@ function getBackgroundTextureCache() {
     return _backgroundTextureCache;
 }
 
+Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
+
+const DYNAMIC_TOOL = 'gnome-shell-dynamic-wallpaper';
+const DYNAMIC_TOOL_TIMEOUT_S = 120;
+
+// Runs the dynamic (HEIC) wallpaper tool out of process: decoding a 6K frame
+// takes a second and over 200 MB, so it never happens in the compositor, and
+// decodes run one at a time and are shared between backgrounds.
+class DynamicFrameCache {
+    constructor() {
+        this._pending = new Map(); // output path -> Promise
+        this._queue = Promise.resolve();
+        this._dir = GLib.build_filenamev([GLib.get_user_cache_dir(),
+            'gnome-shell', 'dynamic-wallpapers']);
+    }
+
+    get toolPath() {
+        return GLib.build_filenamev([Config.LIBEXECDIR, DYNAMIC_TOOL]);
+    }
+
+    async _run(args, cancellable) {
+        const proc = Gio.Subprocess.new([this.toolPath, ...args],
+            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+        const timeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT,
+            DYNAMIC_TOOL_TIMEOUT_S, () => {
+                proc.force_exit();
+                return GLib.SOURCE_REMOVE;
+            });
+        try {
+            const [stdout, stderr] = await proc.communicate_utf8_async(null, cancellable);
+            if (!proc.get_successful())
+                throw new Error(stderr?.trim() || `${DYNAMIC_TOOL} failed`);
+            return stdout;
+        } finally {
+            GLib.source_remove(timeoutId);
+        }
+    }
+
+    async getInfo(file, cancellable) {
+        const stdout = await this._run(['info', file.get_path()], cancellable);
+        const info = JSON.parse(stdout);
+        const fileInfo = await file.query_info_async('time::modified,standard::size',
+            Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable);
+        info.key = GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1,
+            `${file.get_uri()}\n${fileInfo.get_modification_date_time()?.to_unix()}\n` +
+            `${fileInfo.get_size()}`, -1);
+        return info;
+    }
+
+    /**
+     * @returns {Promise<Gio.File>} the frame as a PNG covering width x height
+     */
+    decode(file, info, index, width, height) {
+        const dir = GLib.build_filenamev([this._dir, info.key]);
+        const path = GLib.build_filenamev([dir, `frame-${index}-${width}x${height}.png`]);
+        const out = Gio.File.new_for_path(path);
+
+        if (this._pending.has(path))
+            return this._pending.get(path);
+
+        const promise = this._queue.then(async () => {
+            if (out.query_exists(null))
+                return out;
+            GLib.mkdir_with_parents(dir, 0o700);
+            await this._run(['decode', file.get_path(), `${index}`, `${width}`, `${height}`, path], null);
+            return out;
+        });
+        this._queue = promise.catch(() => {});
+        this._pending.set(path, promise);
+        promise.finally(() => this._pending.delete(path)).catch(() => {});
+        return promise;
+    }
+}
+
+let _dynamicFrameCache = null;
+
+function getDynamicFrameCache() {
+    if (!_dynamicFrameCache)
+        _dynamicFrameCache = new DynamicFrameCache();
+    return _dynamicFrameCache;
+}
+
 const Background = GObject.registerClass({
     Signals: {'loaded': {}, 'bg-changed': {}},
 }, class Background extends Meta.Background {
@@ -424,6 +508,8 @@ const Background = GObject.registerClass({
             () => {
                 if (this._animation)
                     this._loadAnimation(this._animation.file);
+                else if (this._dynamic)
+                    this._refreshAnimation();
             }, this);
 
         const loginManager = LoginManager.getLoginManager();
@@ -446,6 +532,8 @@ const Background = GObject.registerClass({
     destroy() {
         this._cancellable.cancel();
         this._removeAnimationTimeout();
+        this._removeDynamicTimeout();
+        LiveWallpaper.getManager().disconnectObject(this);
 
         if (this._live && !this._still)
             this._stopLive();
@@ -483,11 +571,16 @@ const Background = GObject.registerClass({
     }
 
     updateResolution() {
-        if (this._animation)
+        if (this._animation || this._dynamic)
             this._refreshAnimation();
     }
 
     _refreshAnimation() {
+        if (this._dynamic) {
+            this._updateDynamic().catch(logError);
+            return;
+        }
+
         if (!this._animation)
             return;
 
@@ -704,6 +797,12 @@ const Background = GObject.registerClass({
     async _loadLive(live) {
         this._live = live;
 
+        if (live.kind === LiveWallpaper.Kind.DYNAMIC) {
+            // Scheduled still images: the same for the lock screen
+            await this._loadDynamic(live);
+            return;
+        }
+
         if (this._still) {
             const sibling = this._liveSibling?.();
             const frame = sibling?.get_frame(this._monitorIndex);
@@ -723,6 +822,123 @@ const Background = GObject.registerClass({
             return;
 
         this._startLive();
+    }
+
+    _removeDynamicTimeout() {
+        if (this._dynamicTimeoutId) {
+            GLib.source_remove(this._dynamicTimeoutId);
+            this._dynamicTimeoutId = 0;
+        }
+    }
+
+    async _loadDynamic(live) {
+        const file = Gio.File.new_for_uri(live.uri);
+        const frames = getDynamicFrameCache();
+
+        try {
+            const info = await frames.getInfo(file, this._cancellable);
+            let metadata = null;
+            try {
+                metadata = DynamicWallpaper.parseMetadata(info.xmp, info.frames);
+            } catch (e) {
+                console.warn(`${live.uri}: bad dynamic wallpaper metadata: ${e.message}`);
+            }
+            this._dynamic = {file, info, metadata, files: []};
+        } catch (e) {
+            if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) ||
+                this._cancellable.is_cancelled())
+                return;
+            // No tool, or not a HEIF file it can read: maybe glycin can
+            console.warn(`${live.uri}: cannot read dynamic wallpaper: ${e.message}`);
+            await this._loadImage(live.fallback ?? file);
+            return;
+        }
+
+        LiveWallpaper.getManager().connectObject('location-changed',
+            () => this._refreshAnimation(), this);
+
+        try {
+            await this._updateDynamic();
+        } catch (e) {
+            if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) ||
+                this._cancellable.is_cancelled())
+                return;
+            logError(e, `Failed to show dynamic wallpaper ${live.uri}`);
+            await this._loadImage(live.fallback ?? this._getDefaultPicture());
+        }
+    }
+
+    _getMonitorPixelSize() {
+        const monitor = this._layoutManager.monitors[this._monitorIndex] ??
+            this._layoutManager.primaryMonitor;
+        const scale = global.display.get_monitor_scale(monitor.index);
+        return [Math.round(monitor.width * scale), Math.round(monitor.height * scale)];
+    }
+
+    async _updateDynamic() {
+        const dynamic = this._dynamic;
+        if (!dynamic || this._cancellable.is_cancelled())
+            return;
+
+        this._removeDynamicTimeout();
+
+        const {metadata, info, file} = dynamic;
+        const now = new Date();
+        let from, to, progress, nextUpdate;
+
+        if (!metadata) {
+            from = to = info.primary;
+            progress = 0;
+            nextUpdate = 0;
+        } else if (metadata.kind === 'apr') {
+            const dark = this._interfaceSettings.get_enum(COLOR_SCHEME_KEY) ===
+                GDesktopEnums.ColorScheme.PREFER_DARK;
+            from = to = dark ? metadata.dark : metadata.light;
+            progress = 0;
+            nextUpdate = 0;
+        } else {
+            const location = LiveWallpaper.getManager().getLocation();
+            const keyframes = DynamicWallpaper.getKeyframes(metadata, now, location);
+            ({from, to, progress, nextUpdate} = DynamicWallpaper.schedule(keyframes, now));
+        }
+
+        const [width, height] = this._getMonitorPixelSize();
+        const frames = getDynamicFrameCache();
+        const indices = from === to || progress === 0 ? [from] : [from, to];
+        const files = await Promise.all(indices.map(
+            i => frames.decode(file, info, i, width, height)));
+
+        if (this._cancellable.is_cancelled())
+            return;
+
+        const cache = getBackgroundTextureCache();
+        const loaded = await Promise.all(files.map(f => cache.load(f, this._cancellable)));
+
+        if (loaded.length === 1) {
+            this.set_texture(loaded[0].texture, this._style, loaded[0].colorState);
+        } else {
+            this.set_blend_textures(loaded[0].texture, loaded[1].texture,
+                progress, this._style, loaded[0].colorState);
+        }
+        this._dynamicState = {from, to, progress, nextUpdate};
+
+        // Frames no longer shown don't stay in the texture cache
+        for (const old of dynamic.files) {
+            if (!files.some(f => f.equal(old)))
+                cache.purge(old);
+        }
+        dynamic.files = files;
+
+        this._setLoaded();
+
+        if (nextUpdate > 0) {
+            this._dynamicTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT,
+                nextUpdate, () => {
+                    this._dynamicTimeoutId = 0;
+                    this._updateDynamic().catch(logError);
+                    return GLib.SOURCE_REMOVE;
+                });
+        }
     }
 
     _startLive() {
