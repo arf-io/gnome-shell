@@ -144,8 +144,10 @@ async function _loadDescriptor(file, cancellable) {
 export async function resolve(file, contentType, cancellable) {
     const name = file.get_basename() ?? '';
 
-    if (_hasSuffix(name, [DESCRIPTOR_SUFFIX]))
-        return _loadDescriptor(file, cancellable);
+    if (_hasSuffix(name, [DESCRIPTOR_SUFFIX])) {
+        const live = await _loadDescriptor(file, cancellable);
+        return live;
+    }
 
     if (contentType.startsWith('video/') || _hasSuffix(name, VIDEO_SUFFIXES))
         return {kind: Kind.VIDEO, uri: file.get_uri(), fallback: null, interactive: false};
