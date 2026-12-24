@@ -31,6 +31,10 @@ unit_testenv.append('GI_TYPELIB_PATH', st_typelib_path, separator: ':')
 unit_tests = {
   'asyncMutex': {},
   'breakManager': {},
+  'dynamicWallpaper': {
+    # The schedule works in local time
+    'env': { 'TZ': 'UTC' },
+  },
   'errorUtils': {},
   'extensionUtils': {},
   'fileUtils': {
@@ -170,6 +174,9 @@ live_wallpaper_tests = [
   'liveWallpaperStill',
   'shaderWallpaper',
 ]
+if libheif_dep.found()
+  live_wallpaper_tests += 'dynamicWallpaper'
+endif
 
 foreach test_name : live_wallpaper_tests
   test(test_name, dbus_runner,
