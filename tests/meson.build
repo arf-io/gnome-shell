@@ -145,3 +145,39 @@ foreach shell_test : shell_tests
     env: local_test_env,
   )
 endforeach
+
+# Live wallpaper tests. They need their own environment: warnings are expected
+# for refused input, and the sources under test are in tests/data.
+live_wallpaper_testenv = environment()
+live_wallpaper_testenv.set('GNOME_SHELL_DATADIR', data_builddir)
+live_wallpaper_testenv.set('GNOME_SHELL_BUILDDIR', src_builddir)
+live_wallpaper_testenv.set('GNOME_SHELL_SESSION_MODE', 'user')
+live_wallpaper_testenv.set('LIVE_WALLPAPER_TEST_DATA',
+  meson.current_source_dir() / 'data' / 'live-wallpaper')
+live_wallpaper_testenv.set('LIVE_WALLPAPER_HELPER_RESOURCE',
+  meson.project_build_root() / 'js' / 'dbusServices' /
+  'org.gnome.Shell.LiveWallpaper.src.gresource')
+live_wallpaper_testenv.append('GI_TYPELIB_PATH', gvc_typelib_path, separator: ':')
+live_wallpaper_testenv.append('LD_LIBRARY_PATH', libgvc_path, separator: ':')
+
+live_wallpaper_tests = [
+  'liveWallpaperRestart',
+]
+
+foreach test_name : live_wallpaper_tests
+  test(test_name, dbus_runner,
+    suite: 'shell',
+    args: [
+      test_tool,
+      '--headless',
+      '@0@/shell/@1@.js'.format(meson.current_source_dir(), test_name),
+    ],
+    depends: [
+      gnome_shell_binary,
+      gnome_shell_perf_helper,
+      tests_dependencies,
+    ],
+    env: live_wallpaper_testenv,
+    timeout: 180,
+  )
+endforeach

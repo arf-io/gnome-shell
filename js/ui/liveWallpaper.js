@@ -46,9 +46,11 @@ const DYNAMIC_SUFFIXES = ['.heic', '.heif'];
 // Time an output is kept after its last background went away: backgrounds are
 // recreated on every settings change, which must not restart the video.
 const OUTPUT_GRACE_MS = 3000;
-// Helper restarts: back off, and give up after this many crashes in a row.
+// Helper restarts: back off, and give up after this many crashes within
+// CRASH_WINDOW_US. Older crashes are forgotten.
 const MAX_RESTARTS = 3;
 const RESTART_DELAYS_MS = [2000, 5000, 15000];
+const CRASH_WINDOW_US = 10 * 60 * GLib.USEC_PER_SEC;
 
 export const Kind = {
     VIDEO: 'video',
@@ -220,7 +222,8 @@ class LiveWallpaperManager extends Signals.EventEmitter {
         this._client = null;
         this._subprocess = null;
         this._helperReady = false;
-        this._crashes = 0;
+        this._crashTimes = []; // monotonic time of recent helper crashes
+        this._gaveUp = false;
         this._restartTimeoutId = 0;
         this.lastStatus = null;
         this.log = [];
@@ -343,6 +346,8 @@ class LiveWallpaperManager extends Signals.EventEmitter {
                 state: 'new',
             };
             this._sources.set(key, source);
+            // A new wallpaper gets a fresh chance
+            this._forgetCrashes();
         }
 
         let output = this._outputs.get(monitorIndex);
@@ -475,7 +480,7 @@ class LiveWallpaperManager extends Signals.EventEmitter {
             return this._helperReady;
         if (this._restartTimeoutId)
             return false;
-        if (this._crashes >= MAX_RESTARTS)
+        if (this._gaveUp)
             return false;
 
         const launcher = new Gio.SubprocessLauncher({
@@ -491,7 +496,7 @@ class LiveWallpaperManager extends Signals.EventEmitter {
                 launcher, this._helperArgv());
         } catch (e) {
             this._log(`cannot start the helper: ${e.message}`);
-            this._crashes = MAX_RESTARTS;
+            this._gaveUp = true;
             this._failAll(e.message);
             return false;
         }
@@ -555,19 +560,33 @@ class LiveWallpaperManager extends Signals.EventEmitter {
         if (this._outputs.size === 0)
             return;
 
-        this._crashes++;
-        if (this._crashes >= MAX_RESTARTS) {
+        // A source that loaded may still be the one that crashes the helper,
+        // so only time clears the count
+        const now = GLib.get_monotonic_time();
+        this._crashTimes = this._crashTimes.filter(t => now - t < CRASH_WINDOW_US);
+        this._crashTimes.push(now);
+        if (this._crashTimes.length >= MAX_RESTARTS) {
+            this._gaveUp = true;
             this._log('helper keeps failing, giving up until the wallpaper changes');
             return;
         }
 
-        const delay = RESTART_DELAYS_MS[this._crashes - 1];
+        const delay = RESTART_DELAYS_MS[this._crashTimes.length - 1];
         this._restartTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this._restartTimeoutId = 0;
             if (this._outputs.size > 0)
                 this._ensureHelper();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _forgetCrashes() {
+        this._crashTimes = [];
+        this._gaveUp = false;
+        if (this._restartTimeoutId) {
+            GLib.source_remove(this._restartTimeoutId);
+            this._restartTimeoutId = 0;
+        }
     }
 
     _readLine(subprocess, stream) {
@@ -615,7 +634,6 @@ class LiveWallpaperManager extends Signals.EventEmitter {
                 break;
             if (msg.state === 'loaded') {
                 source.state = 'loaded';
-                this._crashes = 0;
                 this._attachLoadedOutputs();
             } else if (msg.state === 'error') {
                 this._log(`${source.uri}: ${msg.message}`);
@@ -864,7 +882,7 @@ class LiveWallpaperManager extends Signals.EventEmitter {
             shaders,
             helperPid: this._client?.get_pid() ?? 0,
             helperReady: this._helperReady,
-            crashes: this._crashes,
+            crashes: this._crashTimes.length,
             onBattery: this._onBattery,
             locked: this._isLocked(),
             outputs,
