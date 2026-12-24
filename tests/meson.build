@@ -168,6 +168,7 @@ live_wallpaper_tests = [
   'liveWallpaper',
   'liveWallpaperRestart',
   'liveWallpaperStill',
+  'shaderWallpaper',
 ]
 
 foreach test_name : live_wallpaper_tests
