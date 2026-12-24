@@ -77,6 +77,7 @@ export async function runCases(cases) {
 
 // The solid colours of the fixtures
 export const Colors = {
+    NONE: [0x40, 0x40, 0x40], // no picture: primary-color
     STILL: [0x80, 0x20, 0xa0], // still.png
     VIDEO: [0xe6, 0xd2, 0x28], // video.webm
     PAGE: [0x20, 0xc0, 0xc0], // page.html, static-page.html
@@ -93,8 +94,8 @@ export async function initDesktop() {
     Main.layoutManager._bgManagers[0]._backgroundSource._overrideImage = null;
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
-    // Still.png's colour, to recognize a background without any picture
-    settings.set_string('primary-color', '#8020a0');
+    // To tell a background without any picture from one showing still.png
+    settings.set_string('primary-color', '#404040');
 
     Main.overview.hide();
     await waitFor('the overview to close', () => !Main.overview.visible);
