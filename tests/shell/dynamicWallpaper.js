@@ -34,12 +34,15 @@ export async function run() {
         'a file without extension is taken as HEIF by content': async () => {
             setWallpaper(fixtureUri('still.png'));
             await waitForColor(Colors.STILL);
+            // only a dynamic wallpaper has a second frame for the dark style
+            interfaceSettings.set_string('color-scheme', 'prefer-dark');
             setWallpaper(copyFixture('light-dark.heic', 'background'));
-            await waitForColor(Colors.LIGHT);
+            await waitForColor(Colors.DARK);
+            interfaceSettings.set_string('color-scheme', 'default');
         },
         'a truncated file leaves the background color': async () => {
             setWallpaper(copyFixture('light-dark.heic', 'truncated.heic', 400));
-            await waitForColor(Colors.STILL);
+            await waitForColor(Colors.NONE);
             // and the next wallpaper still works
             setWallpaper(fixtureUri('light-dark.heic'));
             await waitForColor(Colors.LIGHT);
