@@ -1,0 +1,4 @@
+[Live Wallpaper]
+Type=shader
+Source=broken.frag
+Fallback=still.png
