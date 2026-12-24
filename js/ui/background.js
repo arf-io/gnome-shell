@@ -406,7 +406,9 @@ class DynamicFrameCache {
     }
 
     get toolPath() {
-        return GLib.build_filenamev([Config.LIBEXECDIR, DYNAMIC_TOOL]);
+        // Like the perf helper, run it from the build directory in tests
+        const path = GLib.getenv('GNOME_SHELL_BUILDDIR') ?? Config.LIBEXECDIR;
+        return GLib.build_filenamev([path, DYNAMIC_TOOL]);
     }
 
     async _run(args, cancellable) {
