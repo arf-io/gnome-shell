@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<body style="margin: 0; height: 100vh; background: #20c0c0">
+<!-- something that keeps drawing, like a real live page -->
+<div id="box" style="width: 8px; height: 8px; background: #20c0c0"></div>
+<script>
+  let n = 0;
+  (function frame() {
+    document.getElementById('box').style.marginLeft = `${n++ % 100}px`;
+    requestAnimationFrame(frame);
+  })();
+</script>
+</body>
+</html>

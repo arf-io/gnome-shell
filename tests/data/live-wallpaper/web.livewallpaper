@@ -1,0 +1,4 @@
+[Live Wallpaper]
+Type=web
+Source=page.html
+Fallback=still.png

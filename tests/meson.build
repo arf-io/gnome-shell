@@ -157,11 +157,17 @@ live_wallpaper_testenv.set('LIVE_WALLPAPER_TEST_DATA',
 live_wallpaper_testenv.set('LIVE_WALLPAPER_HELPER_RESOURCE',
   meson.project_build_root() / 'js' / 'dbusServices' /
   'org.gnome.Shell.LiveWallpaper.src.gresource')
+live_wallpaper_testenv.set('GNOME_SHELL_LIVE_WALLPAPER_HELPER',
+  meson.current_source_dir() / 'data' / 'live-wallpaper' / 'helper.js')
+live_wallpaper_testenv.set('LIVE_WALLPAPER_STILL_HELPER',
+  meson.current_source_dir() / 'data' / 'live-wallpaper' / 'still-window-helper.js')
 live_wallpaper_testenv.append('GI_TYPELIB_PATH', gvc_typelib_path, separator: ':')
 live_wallpaper_testenv.append('LD_LIBRARY_PATH', libgvc_path, separator: ':')
 
 live_wallpaper_tests = [
+  'liveWallpaper',
   'liveWallpaperRestart',
+  'liveWallpaperStill',
 ]
 
 foreach test_name : live_wallpaper_tests
@@ -181,26 +187,3 @@ foreach test_name : live_wallpaper_tests
     timeout: 180,
   )
 endforeach
-
-test('liveWallpaperStill', dbus_runner,
-  suite: 'shell',
-  args: [
-    test_tool,
-    '--headless',
-    meson.current_source_dir() / 'shell' / 'liveWallpaperStill.js',
-  ],
-  depends: [
-    gnome_shell_binary,
-    gnome_shell_perf_helper,
-    tests_dependencies,
-  ],
-  env: [
-    'GNOME_SHELL_DATADIR=' + data_builddir,
-    'GNOME_SHELL_BUILDDIR=' + src_builddir,
-    'GNOME_SHELL_SESSION_MODE=user',
-    'GI_TYPELIB_PATH=' + gvc_typelib_path,
-    'LD_LIBRARY_PATH=' + libgvc_path,
-    'LIVE_WALLPAPER_STILL_HELPER=' +
-      meson.current_source_dir() / 'data' / 'live-wallpaper' / 'still-window-helper.js',
-  ],
-)
