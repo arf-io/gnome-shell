@@ -191,6 +191,7 @@ class Output {
         this.actor = null;
         this.paused = false;
         this.interactive = false;
+        this.drawn = false; // the window drew since it got this source
         this.hasContent = false;
         this.removeTimeoutId = 0;
     }
@@ -363,6 +364,7 @@ class LiveWallpaperManager extends Signals.EventEmitter {
         if (output.source !== source) {
             this._detachAll(output);
             output.source = source;
+            output.drawn = false;
             output.hasContent = false;
         }
         output.wantsInteractive = live.interactive && live.kind === Kind.WEB;
@@ -735,13 +737,14 @@ class LiveWallpaperManager extends Signals.EventEmitter {
                 return;
             output.window = window;
             output.actor = actor;
+            output.drawn = false;
             output.hasContent = false;
             actor.connect('damaged', () => {
-                if (output.actor !== actor || output.hasContent)
+                if (output.actor !== actor)
                     return;
-                if (output.source?.state !== 'loaded')
-                    return;
-                this._attachOutput(output);
+                output.drawn = true;
+                if (!output.hasContent && output.source?.state === 'loaded')
+                    this._attachOutput(output);
             });
             actor.connect('destroy', () => {
                 if (output.actor !== actor)
@@ -764,9 +767,15 @@ class LiveWallpaperManager extends Signals.EventEmitter {
         this._updatePolicy();
     }
 
-    // Called when a source reports it is loaded: outputs whose window already
-    // drew are attached on their next frame, by the damaged handler.
+    // Called when a source reports it is loaded. A window that draws after
+    // that is attached by the damaged handler; one that already drew may never
+    // draw again (a page without animations, a video of identical frames).
     _attachLoadedOutputs() {
+        for (const output of this._outputs.values()) {
+            if (output.drawn && !output.hasContent &&
+                output.source?.state === 'loaded')
+                this._attachOutput(output);
+        }
     }
 
     _onMonitorsChanged() {

@@ -181,3 +181,26 @@ foreach test_name : live_wallpaper_tests
     timeout: 180,
   )
 endforeach
+
+test('liveWallpaperStill', dbus_runner,
+  suite: 'shell',
+  args: [
+    test_tool,
+    '--headless',
+    meson.current_source_dir() / 'shell' / 'liveWallpaperStill.js',
+  ],
+  depends: [
+    gnome_shell_binary,
+    gnome_shell_perf_helper,
+    tests_dependencies,
+  ],
+  env: [
+    'GNOME_SHELL_DATADIR=' + data_builddir,
+    'GNOME_SHELL_BUILDDIR=' + src_builddir,
+    'GNOME_SHELL_SESSION_MODE=user',
+    'GI_TYPELIB_PATH=' + gvc_typelib_path,
+    'LD_LIBRARY_PATH=' + libgvc_path,
+    'LIVE_WALLPAPER_STILL_HELPER=' +
+      meson.current_source_dir() / 'data' / 'live-wallpaper' / 'still-window-helper.js',
+  ],
+)
