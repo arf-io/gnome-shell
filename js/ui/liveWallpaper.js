@@ -555,6 +555,7 @@ class LiveWallpaperManager extends Signals.EventEmitter {
         for (const output of this._outputs.values()) {
             output.window = null;
             output.actor = null;
+            output.drawn = false;
             output.hasContent = false;
             output.paused = false;
         }
@@ -663,6 +664,7 @@ class LiveWallpaperManager extends Signals.EventEmitter {
             this._send({cmd: 'remove-output', id: output.id});
             output.window = null;
             output.actor = null;
+            output.drawn = false;
             output.hasContent = false;
         }
         this._send({cmd: 'remove-source', id: source.id});
@@ -751,6 +753,7 @@ class LiveWallpaperManager extends Signals.EventEmitter {
                     return;
                 output.window = null;
                 output.actor = null;
+                output.drawn = false;
                 output.hasContent = false;
             });
             this._updatePolicy();
