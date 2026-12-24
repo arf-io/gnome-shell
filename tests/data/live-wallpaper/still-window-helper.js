@@ -1,6 +1,7 @@
 // Stands in for the live wallpaper helper with a window that is drawn once,
 // before the source is reported as loaded, as a web page without animations
-// or a video of identical frames can be
+// or a video of identical frames can be. With STILL_HELPER_NO_WINDOW set it
+// reports the source as loaded at once and opens no window.
 
 import Gdk from 'gi://Gdk?version=4.0';
 import GioUnix from 'gi://GioUnix';
@@ -47,8 +48,11 @@ function readCommand() {
             loop.quit();
             return;
         }
-        if (msg.cmd === 'output')
+        const noWindow = GLib.getenv('STILL_HELPER_NO_WINDOW');
+        if (msg.cmd === 'output' && !noWindow)
             showWindow(msg);
+        if (msg.cmd === 'source' && noWindow)
+            send({event: 'source', id: msg.id, state: 'loaded'});
         readCommand();
     });
 }

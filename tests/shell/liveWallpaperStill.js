@@ -22,12 +22,27 @@ export async function run() {
         interactive: false,
     });
 
-    for (let i = 0; i < 100; i++) {
-        if (manager.getState().outputs[0]?.hasContent)
-            return;
-        // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(100);
-    }
-    throw new Error('the window was never shown: ' +
-        `${JSON.stringify(manager.getState().outputs[0])}`);
+    const state = () => manager.getState().outputs[0];
+    const waitFor = async (what, condition) => {
+        for (let i = 0; i < 100; i++) {
+            if (condition())
+                return;
+            // eslint-disable-next-line no-await-in-loop
+            await Scripting.sleep(100);
+        }
+        throw new Error(`${what}: ${JSON.stringify(state())}`);
+    };
+
+    await waitFor('the window was never shown', () => state()?.hasContent);
+
+    // The window goes with a helper that dies; what it drew must not count
+    // for the next one
+    const firstPid = manager.getState().helperPid;
+    GLib.setenv('STILL_HELPER_NO_WINDOW', '1', true);
+    manager._subprocess.force_exit();
+    await waitFor('the helper did not come back', () =>
+        manager.getState().helperReady && manager.getState().helperPid !== firstPid);
+    await Scripting.sleep(1000);
+    if (state().hasContent)
+        throw new Error(`content without a window: ${JSON.stringify(state())}`);
 }
