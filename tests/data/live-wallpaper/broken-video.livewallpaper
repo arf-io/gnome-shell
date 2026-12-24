@@ -1,0 +1,4 @@
+[Live Wallpaper]
+Type=video
+Source=broken.webm
+Fallback=still.png
