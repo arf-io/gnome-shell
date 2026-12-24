@@ -439,6 +439,11 @@ class DynamicFrameCache {
     }
 
     /**
+     * @param {Gio.File} file the HEIF file
+     * @param {object} info the result of getInfo()
+     * @param {number} index the frame to decode
+     * @param {number} width
+     * @param {number} height
      * @returns {Promise<Gio.File>} the frame as a PNG covering width x height
      */
     decode(file, info, index, width, height) {

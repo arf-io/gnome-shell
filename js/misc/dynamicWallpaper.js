@@ -67,7 +67,7 @@ export function parseBinaryPlist(bytes) {
         let pos = offsets[ref];
         const marker = readUInt(pos, 1);
         const type = marker >> 4;
-        let info = marker & 0xf;
+        const info = marker & 0xf;
         pos++;
 
         const readLength = () => {
@@ -82,7 +82,9 @@ export function parseBinaryPlist(bytes) {
 
         switch (type) {
         case 0x0:
-            return info === 0x8 ? false : info === 0x9 ? true : null;
+            if (info === 0x8)
+                return false;
+            return info === 0x9 ? true : null;
         case 0x1: {
             const size = 1 << info;
             if (size === 8)
