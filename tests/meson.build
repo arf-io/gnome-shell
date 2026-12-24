@@ -174,8 +174,10 @@ live_wallpaper_tests = [
   'liveWallpaperStill',
   'shaderWallpaper',
 ]
+live_wallpaper_test_depends = [live_wallpaper_resources]
 if libheif_dep.found()
   live_wallpaper_tests += 'dynamicWallpaper'
+  live_wallpaper_test_depends += dynamic_wallpaper_tool
 endif
 
 foreach test_name : live_wallpaper_tests
@@ -190,6 +192,7 @@ foreach test_name : live_wallpaper_tests
       gnome_shell_binary,
       gnome_shell_perf_helper,
       tests_dependencies,
+      live_wallpaper_test_depends,
     ],
     env: live_wallpaper_testenv,
     timeout: 180,
