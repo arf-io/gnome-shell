@@ -432,12 +432,17 @@ class DynamicFrameCache {
     async getInfo(file, cancellable) {
         const stdout = await this._run(['info', file.get_path()], cancellable);
         const info = JSON.parse(stdout);
+        info.key = await this.getKey(file, cancellable);
+        return info;
+    }
+
+    // Another key means another file under the same name
+    async getKey(file, cancellable) {
         const fileInfo = await file.query_info_async('time::modified,standard::size',
             Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable);
-        info.key = GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1,
+        return GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1,
             `${file.get_uri()}\n${fileInfo.get_modification_date_time()?.to_unix()}\n` +
             `${fileInfo.get_size()}`, -1);
-        return info;
     }
 
     /**
@@ -838,19 +843,22 @@ const Background = GObject.registerClass({
         }
     }
 
+    async _readDynamic(file) {
+        const info = await getDynamicFrameCache().getInfo(file, this._cancellable);
+        let metadata = null;
+        try {
+            metadata = DynamicWallpaper.parseMetadata(info.xmp, info.frames);
+        } catch (e) {
+            console.warn(`${file.get_uri()}: bad dynamic wallpaper metadata: ${e.message}`);
+        }
+        return {info, metadata};
+    }
+
     async _loadDynamic(live) {
         const file = Gio.File.new_for_uri(live.uri);
-        const frames = getDynamicFrameCache();
 
         try {
-            const info = await frames.getInfo(file, this._cancellable);
-            let metadata = null;
-            try {
-                metadata = DynamicWallpaper.parseMetadata(info.xmp, info.frames);
-            } catch (e) {
-                console.warn(`${live.uri}: bad dynamic wallpaper metadata: ${e.message}`);
-            }
-            this._dynamic = {file, info, metadata, files: []};
+            this._dynamic = {file, ...await this._readDynamic(file), files: []};
         } catch (e) {
             if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) ||
                 this._cancellable.is_cancelled())
@@ -885,6 +893,21 @@ const Background = GObject.registerClass({
     async _updateDynamic() {
         const dynamic = this._dynamic;
         if (!dynamic || this._cancellable.is_cancelled())
+            return;
+
+        // The file may have been replaced since the last picture, as one that
+        // brings a new day every day is. Without this a session would show the
+        // pictures of the day it began on.
+        try {
+            const key = await getDynamicFrameCache().getKey(dynamic.file, this._cancellable);
+            if (key !== dynamic.info.key)
+                Object.assign(dynamic, await this._readDynamic(dynamic.file));
+        } catch (e) {
+            // Gone or not readable: go on with what is decoded
+            if (!this._cancellable.is_cancelled())
+                console.warn(`${dynamic.file.get_uri()}: ${e.message}`);
+        }
+        if (this._cancellable.is_cancelled())
             return;
 
         this._removeDynamicTimeout();
