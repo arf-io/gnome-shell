@@ -11,6 +11,10 @@
 //   apr:   {l: frame, d: frame}
 // Frame indices count the top-level images in libheif's order.
 //
+// An h24 file with a picture for every hour or more often, each listed once and
+// their number dividing the day evenly, gets equal slots instead: 96 pictures
+// are a new one every 15 minutes (evenDay below).
+//
 // This module is pure logic (no shell state), so that it can be tested alone:
 // parsing, sun position, and the schedule (which frames to show, blended how).
 
@@ -275,6 +279,20 @@ function _idealTimeOfDay(altitude, azimuth) {
     return ((t % 24) + 24) % 24 / 24;
 }
 
+// From this many pictures on, an h24 file is shown one picture per equal part
+// of the day. Files with fewer keep their own, uneven, times.
+const EVEN_DAY_MIN_PICTURES = 24;
+
+function _isEvenCount(n) {
+    return n >= EVEN_DAY_MIN_PICTURES && 1440 % n === 0;
+}
+
+// Keyframes that stand for equal slots from midnight
+function _isEvenDay(keyframes) {
+    const n = keyframes.length;
+    return _isEvenCount(n) && keyframes.every(({time}, i) => time === i / n);
+}
+
 /**
  * Turns a dynamic wallpaper into the day's keyframes: when (fraction of the
  * local day) each frame is current.
@@ -284,7 +302,8 @@ function _idealTimeOfDay(altitude, azimuth) {
  * @param {{latitude: number, longitude: number}|null} location for solar
  *   wallpapers; without it, an idealized sun path is used
  * @returns {Array<{time: number, frame: number}>} sorted by time, consecutive
- *   duplicates merged
+ *   duplicates merged. For an h24 file with an even day, the pictures in the
+ *   order of their own times, at the starts of equal slots.
  */
 export function getKeyframes(metadata, date, location) {
     let keyframes;
@@ -325,6 +344,12 @@ export function getKeyframes(metadata, date, location) {
     }
 
     keyframes.sort((a, b) => a.time - b.time);
+
+    const n = keyframes.length;
+    if (metadata.kind === 'h24' && _isEvenCount(n) &&
+        new Set(keyframes.map(k => k.frame)).size === n)
+        return keyframes.map(({frame}, i) => ({time: i / n, frame}));
+
     const merged = [];
     for (const keyframe of keyframes) {
         if (merged.length === 0 || merged.at(-1).frame !== keyframe.frame)
@@ -342,7 +367,8 @@ const TRANSITION_STEP_SECONDS = 30;
  * Which frames to show now.
  *
  * Each keyframe holds until a crossfade (up to 30 minutes, at most half the
- * gap) leads into the next one.
+ * gap) leads into the next one. In an even day one picture holds for its whole
+ * slot, by what the clock says, and the next replaces it without a blend.
  *
  * @param {Array<{time: number, frame: number}>} keyframes from getKeyframes()
  * @param {Date} date now
@@ -356,6 +382,22 @@ export function schedule(keyframes, date) {
     if (keyframes.length === 1) {
         const frame = keyframes[0].frame;
         return {from: frame, to: frame, progress: 0, nextUpdate: 3600};
+    }
+
+    if (_isEvenDay(keyframes)) {
+        // The clock's time, not the time passed since midnight: they differ on
+        // the days the clock jumps
+        const ms = ((date.getHours() * 60 + date.getMinutes()) * 60 +
+            date.getSeconds()) * 1000 + date.getMilliseconds();
+        const n = keyframes.length;
+        const k = Math.floor(ms * n / 86400000);
+        const frame = keyframes[k].frame;
+        return {
+            from: frame,
+            to: frame,
+            progress: 0,
+            nextUpdate: Math.max(1, Math.ceil(((k + 1) * 86400000 / n - ms) / 1000)),
+        };
     }
 
     // Current keyframe: the last one at or before now (wrapping to yesterday)

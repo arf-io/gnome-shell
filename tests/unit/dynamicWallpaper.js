@@ -189,3 +189,52 @@ describe('schedule()', () => {
         }
     });
 });
+
+describe('an even day', () => {
+    // n pictures at uneven times of the morning, numbered backwards
+    const metadata = n => ({
+        kind: 'h24',
+        times: Array.from({length: n}, (_, i) =>
+            ({time: ((n - 1 - i) / n) ** 2 / 2, frame: i})),
+    });
+    const keyframes = n => getKeyframes(metadata(n), at(0), null);
+    const time = (h, m = 0, s = 0) => new Date(2026, 5, 21, h, m, s);
+
+    it('gives 96 pictures a quarter hour each, in the order of their times', () => {
+        const day = keyframes(96);
+        expect(day.map(k => k.frame))
+            .toEqual(Array.from({length: 96}, (_, i) => 95 - i));
+        expect(day.map(k => k.time))
+            .toEqual(Array.from({length: 96}, (_, i) => i / 96));
+    });
+
+    it('changes on the quarter hour, without a blend', () => {
+        const day = keyframes(96);
+        expect(schedule(day, time(0))).toEqual(
+            {from: 95, to: 95, progress: 0, nextUpdate: 900});
+        expect(schedule(day, time(0, 14, 59))).toEqual(
+            {from: 95, to: 95, progress: 0, nextUpdate: 1});
+        expect(schedule(day, time(0, 15)).from).toBe(94);
+        expect(schedule(day, time(23, 59, 59))).toEqual(
+            {from: 0, to: 0, progress: 0, nextUpdate: 1});
+    });
+
+    it('gives 24 pictures an hour each', () => {
+        const day = keyframes(24);
+        for (let hour = 0; hour < 24; hour++) {
+            expect(schedule(day, time(hour, 30))).toEqual(
+                {from: 23 - hour, to: 23 - hour, progress: 0, nextUpdate: 1800});
+        }
+    });
+
+    it('leaves other files their own times', () => {
+        // too few, not a divisor of the day, a picture listed twice
+        const repeated = metadata(48);
+        repeated.times[0].frame = 2;
+        for (const other of [metadata(16), metadata(50), repeated]) {
+            const kept = getKeyframes(other, at(0), null).map(k => k.time);
+            const own = other.times.map(t => t.time).sort((a, b) => a - b);
+            kept.forEach((t, i) => expect(t).toBeCloseTo(own[i], 9));
+        }
+    });
+});
