@@ -203,6 +203,41 @@ function _sceneryDoor() {
     return GLib.file_test(door, GLib.FileTest.EXISTS) ? GLib.filename_to_uri(door, null) : null;
 }
 
+let _accentClock = null;
+
+// arch-mac: the highlight steps only while interface of the Shell is on screen, and catches up
+// before a banner or an on-screen display. A fault in it must not break a menu.
+function _accentInterfaceChanged() {
+    try {
+        _accentClock?.interfaceChanged();
+    } catch (e) {
+        logError(e, 'arch-mac accent');
+    }
+}
+
+/** For what appears without a modal grab: a banner, an on-screen display. */
+export function accentCatchUp() {
+    try {
+        _accentClock?.catchUp();
+    } catch (e) {
+        logError(e, 'arch-mac accent');
+    }
+}
+
+// arch-mac: the turning highlight of org.arch-mac.look, in a person's own session. Nothing it
+// does may stop the Shell from starting.
+function _startAccentClock() {
+    if (sessionMode.isGreeter || sessionMode.currentMode === 'initial-setup')
+        return;
+
+    import('./accentClock.js')
+        .then(module => module.start())
+        .then(clock => {
+            _accentClock = clock;
+        })
+        .catch(e => logError(e, 'arch-mac accent: GNOME\'s own colour stays'));
+}
+
 /** @private */
 async function _initializeUI() {
     const sceneryDoor = _sceneryDoor();
@@ -249,6 +284,8 @@ async function _initializeUI() {
 
     if (LoginManager.canLock())
         screenShield = new ScreenShield.ScreenShield();
+
+    _startAccentClock();
 
     inputMethod = new InputMethod.InputMethod();
     global.stage.context.get_backend().set_input_method(inputMethod);
@@ -752,6 +789,7 @@ export function pushModal(actor, params = {}) {
     actionMode = newActionMode;
     const newFocus = actor === global.stage ? null : actor;
     global.stage.set_key_focus(newFocus);
+    _accentInterfaceChanged();
     return grab;
 }
 
@@ -810,6 +848,7 @@ export function popModal(grab) {
         }
     }
     modalActorFocusStack.splice(focusIndex, 1);
+    _accentInterfaceChanged();
 
     if (modalCount > 0)
         return;

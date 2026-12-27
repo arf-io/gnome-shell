@@ -48,6 +48,8 @@ struct _StThemeContext {
   PangoFontDescription *font;
   CoglColor accent_color;
   CoglColor accent_fg_color;
+  /* accent_color was given by st_theme_context_set_accent_color() */
+  gboolean has_own_accent;
 
   StThemeNode *root_node;
   StTheme *theme;
@@ -249,6 +251,10 @@ update_accent_colors (StThemeContext *context)
   StSettings *settings = st_settings_get ();
   StSystemAccentColor accent_color;
 
+  /* The colour a caller gave stands until the caller takes it back. */
+  if (context->has_own_accent)
+    return;
+
   g_object_get (settings, "accent-color", &accent_color, NULL);
 
   switch (accent_color)
@@ -298,6 +304,54 @@ update_accent_colors (StThemeContext *context)
   cogl_color_from_string (&context->accent_fg_color, ACCENT_FG_COLOR);
 
   st_theme_context_changed (context);
+}
+
+/**
+ * st_theme_context_set_accent_color:
+ * @context: a #StThemeContext
+ * @color: (nullable): a colour as cogl_color_from_string() reads it, or %NULL
+ *   for the accent colour that the settings name
+ *
+ * Gives the theme an accent colour of the caller's instead of one of the named
+ * ones. #StThemeContext::changed is emitted, and the widgets restyled, before
+ * this returns, unless the colour is the one in use.
+ *
+ * Returns: %TRUE if the theme changed
+ */
+gboolean
+st_theme_context_set_accent_color (StThemeContext *context,
+                                   const char     *color)
+{
+  CoglColor parsed;
+
+  g_return_val_if_fail (ST_IS_THEME_CONTEXT (context), FALSE);
+
+  if (color == NULL)
+    {
+      if (!context->has_own_accent)
+        return FALSE;
+
+      context->has_own_accent = FALSE;
+      update_accent_colors (context);
+      return TRUE;
+    }
+
+  if (!cogl_color_from_string (&parsed, color))
+    {
+      g_warning ("Not a colour: %s", color);
+      return FALSE;
+    }
+
+  if (context->has_own_accent &&
+      cogl_color_equal (&context->accent_color, &parsed))
+    return FALSE;
+
+  context->has_own_accent = TRUE;
+  context->accent_color = parsed;
+  cogl_color_from_string (&context->accent_fg_color, ACCENT_FG_COLOR);
+  st_theme_context_changed (context);
+
+  return TRUE;
 }
 
 static void

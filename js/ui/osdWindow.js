@@ -92,6 +92,7 @@ class OsdWindow extends Clutter.Actor {
             return;
 
         if (!this.visible) {
+            Main.accentCatchUp();
             global.compositor.disable_unredirect();
             super.show();
             this.opacity = 0;

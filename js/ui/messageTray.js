@@ -1125,6 +1125,7 @@ export class MessageTray extends St.Widget {
     }
 
     _showNotification() {
+        Main.accentCatchUp();
         this._notification = this._notificationQueue.shift();
         this.emit('queue-changed');
 

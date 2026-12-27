@@ -55,6 +55,8 @@ const PangoFontDescription *st_theme_context_get_font         (StThemeContext   
 void                        st_theme_context_get_accent_color (StThemeContext             *context,
                                                                CoglColor                  *color,
                                                                CoglColor                  *fg_color);
+gboolean                    st_theme_context_set_accent_color (StThemeContext             *context,
+                                                               const char                 *color);
 
 StThemeNode *               st_theme_context_get_root_node    (StThemeContext             *context);
 

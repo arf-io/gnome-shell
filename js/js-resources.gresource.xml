@@ -58,6 +58,7 @@
     <file>misc/util.js</file>
     <file>misc/weather.js</file>
 
+    <file>ui/accentClock.js</file>
     <file>ui/accessDialog.js</file>
     <file>ui/altTab.js</file>
     <file>ui/animation.js</file>
