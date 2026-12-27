@@ -157,16 +157,16 @@ describe('getKeyframes()', () => {
 describe('schedule()', () => {
     const keyframes = [{time: 0.25, frame: 0}, {time: 0.75, frame: 1}];
 
-    it('holds a frame until the crossfade', () => {
-        expect(schedule(keyframes, at(12))).toEqual(
-            {from: 0, to: 0, progress: 0, nextUpdate: 5.5 * 3600});
+    it('holds a frame until the next one', () => {
+        expect(schedule(keyframes, new Date(2026, 5, 21, 12))).toEqual(
+            {from: 0, to: 0, progress: 0, nextUpdate: 6 * 3600});
     });
 
-    it('crossfades during the last half hour', () => {
-        const {from, to, progress, nextUpdate} = schedule(keyframes, at(17, 45));
-        expect([from, to]).toEqual([0, 1]);
-        expect(progress).toBeCloseTo(0.5, 5);
-        expect(nextUpdate).toBe(30);
+    it('never blends, and changes at the next one', () => {
+        expect(schedule(keyframes, new Date(2026, 5, 21, 17, 59, 59))).toEqual(
+            {from: 0, to: 0, progress: 0, nextUpdate: 1});
+        expect(schedule(keyframes, new Date(2026, 5, 21, 18))).toEqual(
+            {from: 1, to: 1, progress: 0, nextUpdate: 12 * 3600});
     });
 
     it('carries the last frame over midnight', () => {
@@ -225,6 +225,16 @@ describe('an even day', () => {
             expect(schedule(day, time(hour, 30))).toEqual(
                 {from: 23 - hour, to: 23 - hour, progress: 0, nextUpdate: 1800});
         }
+    });
+
+    it('keeps every picture at its own time at the other pace', () => {
+        const own = getKeyframes(metadata(96), at(0), null, 'own-times');
+        const times = metadata(96).times.map(t => t.time).sort((a, b) => a - b);
+        own.forEach(({time: t}, i) => expect(t).toBeCloseTo(times[i], 9));
+        expect(own.map(k => k.frame))
+            .toEqual(Array.from({length: 96}, (_, i) => 95 - i));
+        expect(getKeyframes(metadata(96), at(0), null, 'even'))
+            .toEqual(keyframes(96));
     });
 
     it('leaves other files their own times', () => {

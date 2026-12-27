@@ -119,6 +119,15 @@ const PICTURE_URI_DARK_KEY = 'picture-uri-dark';
 const INTERFACE_SCHEMA = 'org.gnome.desktop.interface';
 const COLOR_SCHEME_KEY = 'color-scheme';
 
+// the look's: one picture per equal part of the day, or each at its own time
+const PACE_SCHEMA = 'org.arch-mac.look.wallpaper';
+
+function _getPaceSettings() {
+    const schema = Gio.SettingsSchemaSource.get_default().lookup(PACE_SCHEMA, true);
+    // a schema or key that is missing would end the Shell, not raise
+    return schema?.has_key('pace') ? new Gio.Settings({settings_schema: schema}) : null;
+}
+
 export const FADE_ANIMATION_TIME = 1000;
 
 // These parameters affect how often we redraw.
@@ -514,6 +523,10 @@ const Background = GObject.registerClass({
         this.isLoaded = false;
 
         this._interfaceSettings = new Gio.Settings({schema_id: INTERFACE_SCHEMA});
+        this._paceSettings = _getPaceSettings();
+        // at once, without logging out
+        this._paceSettings?.connectObject('changed::pace',
+            () => this._refreshAnimation(), this);
 
         this._clock = new GnomeDesktop.WallClock();
         this._clock.connectObject('notify::timezone',
@@ -563,6 +576,7 @@ const Background = GObject.registerClass({
         LoginManager.getLoginManager().disconnectObject(this);
         this._settings.disconnectObject(this);
         this._interfaceSettings.disconnectObject(this);
+        this._paceSettings?.disconnectObject(this);
 
         if (this._changedIdleId) {
             GLib.source_remove(this._changedIdleId);
@@ -895,6 +909,10 @@ const Background = GObject.registerClass({
         if (!dynamic || this._cancellable.is_cancelled())
             return;
 
+        // A later call, as after a change of the pace, takes over from this one
+        const serial = (this._dynamicSerial ?? 0) + 1;
+        this._dynamicSerial = serial;
+
         // The file may have been replaced since the last picture, as one that
         // brings a new day every day is. Without this a session would show the
         // pictures of the day it began on.
@@ -907,7 +925,7 @@ const Background = GObject.registerClass({
             if (!this._cancellable.is_cancelled())
                 console.warn(`${dynamic.file.get_uri()}: ${e.message}`);
         }
-        if (this._cancellable.is_cancelled())
+        if (this._cancellable.is_cancelled() || serial !== this._dynamicSerial)
             return;
 
         this._removeDynamicTimeout();
@@ -928,7 +946,8 @@ const Background = GObject.registerClass({
             nextUpdate = 0;
         } else {
             const location = LiveWallpaper.getManager().getLocation();
-            const keyframes = DynamicWallpaper.getKeyframes(metadata, now, location);
+            const keyframes = DynamicWallpaper.getKeyframes(metadata, now, location,
+                this._paceSettings?.get_string('pace'));
             ({from, to, progress, nextUpdate} = DynamicWallpaper.schedule(keyframes, now));
         }
 
@@ -938,11 +957,13 @@ const Background = GObject.registerClass({
         const files = await Promise.all(indices.map(
             i => frames.decode(file, info, i, width, height)));
 
-        if (this._cancellable.is_cancelled())
+        if (this._cancellable.is_cancelled() || serial !== this._dynamicSerial)
             return;
 
         const cache = getBackgroundTextureCache();
         const loaded = await Promise.all(files.map(f => cache.load(f, this._cancellable)));
+        if (serial !== this._dynamicSerial)
+            return;
 
         if (loaded.length === 1) {
             this.set_texture(loaded[0].texture, this._style, loaded[0].colorState);
