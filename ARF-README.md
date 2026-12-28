@@ -232,6 +232,8 @@ from the distribution.
   `js/ui/messageTray.js`, `js/ui/osdWindow.js`.
 - No test in this fork. The distribution has a test in a headless shell, with the built packages, that
   reads the colour back and counts the steps and wake-ups.
+- Differs from the package's patch by lint fixes in `js/ui/accentClock.js` (see "Before the fork had
+  releases").
 
 ### The pace of timed wallpapers
 
@@ -244,6 +246,7 @@ blended for up to half an hour.
 
 - Areas: `js/misc/dynamicWallpaper.js`.
 - Tested by the unit test `dynamicWallpaper`, extended by this patch.
+- Differs from the package's patch by a lint fix in that test (see "Before the fork had releases").
 
 **19. `background: One picture at a time, at a chosen pace`**
 
@@ -254,6 +257,7 @@ any more. A call that a later one has overtaken no longer sets its picture.
 - Areas: `js/misc/dynamicWallpaper.js`, `js/ui/background.js`.
 - The choice and the lack of blends are tested by the unit test `dynamicWallpaper`. What this patch
   changes in `js/ui/background.js` (reading the key, the overtaken call) has no test in this fork.
+- Differs from the package's patch by a lint fix in the unit test (see "Before the fork had releases").
 
 The distribution's test suite also checks its own copy of the choice of picture (patches 3, 18 and 19)
 against this code.
@@ -263,7 +267,9 @@ against this code.
 - It needs the distribution's **mutter fork**
   ([arf-io/mutter](https://github.com/arf-io/mutter)) at the same upstream version, and the two are
   released as a pair. Patches 1 and 2 use what that fork adds, and the shell tests of the live
-  wallpapers run on it. Each fork counts its own build numbers.
+  wallpapers run on it. Each fork counts its own build numbers. A release of this fork needs the mutter
+  fork's release of the same upstream version to exist first: the build job builds against the newest
+  one, and until there is one it answers exit 3 ("not released") unless a mutter is named to it.
 - The bar that shares a row with window title bars and the live background of words and graphs are not
   patches to the shell. They are shell extensions and programs of the distribution, which use the mutter
   fork and the distribution's **GTK 4 fork**.
@@ -286,15 +292,18 @@ A tag belongs to `main` when it is of the same series (the same major number) as
 
 Moving `main` to a new series is one deliberate step.
 
-A *release* of the fork is a tag `<upstream tag>-arf-<build>`, for example `51.2-arf-12`. Its commit
-has two parents: first the line's previous head, second the upstream tag with the patch commits
-replayed on it (the series). Its content is upstream's tag, plus the patches, plus the fork's own
-files. A line therefore only moves forward (fast-forward) and is never force-pushed.
+A *release* of the fork is a tag `<upstream tag>-arf-<build>`, for example `51.2-arf-12`, that a
+line's history bears out: its commit is on the line's first-parent chain and has two parents: first
+the line's previous head, second the upstream tag with the patch commits replayed on it (the
+series). Its content is upstream's tag, plus the patches, plus the fork's own files. A line
+therefore only moves forward (fast-forward) and is never force-pushed. A tag of that form that the
+history does not bear out is a *stray* and releases nothing (the program's model says how it tells).
 
 The first build number for 51.2 is 12, because the distribution's gnome-shell package was at release 11
 when the fork began to number releases, and the build number becomes the package release.
 
-The fork's own files are `ARF-README.md`, `AGENTS.md`, everything under `arf/`, `.github/README.md`,
+The fork's own files are `ARF-README.md`, the fork's agents file (`AGENTS.md`, or `AGENTS-override.md`
+once upstream has an `AGENTS.md` of its own), everything under `arf/`, `.github/README.md`,
 `.github/workflows/arf-*.yml` and `.github/workflows/sync-upstream.yml`. They live on the line itself
 and are never part of the series.
 
@@ -315,6 +324,7 @@ git diff 51.2 51.2-arf-12
 The `upstream/` branches are exact copies of upstream's `main` branch and of its `gnome-*` branches
 from `gnome-51` on, kept by [`sync-upstream.yml`](.github/workflows/sync-upstream.yml), which also
 copies upstream's tags.
+`arf-forks` does not read upstream's tags from there: it fetches them from upstream itself.
 
 ## How a new upstream tag is taken
 
@@ -334,6 +344,13 @@ Newest first. Entries above the line "Before the fork had releases" are written 
 
 The patches were then kept as files with the distribution's gnome-shell package. "Package release" is
 the number of that package, built on upstream 51.2.
+
+The fork's first release is made from the series on the branch `release/51.2` (19 commits), not from
+`parity/51.2`. It differs from the patches of package release 11 only by lint fixes that upstream's
+ESLint check demands, with no change of behaviour. In patch 17 (`js/ui/accentClock.js`) a local
+`start` is named `stepStart`, because the module exports a function `start`, and the braces around two
+single-statement branches are gone. In patches 18 and 19 (`tests/unit/dynamicWallpaper.js`) one
+callback parameter each is renamed so that it does not shadow.
 
 - **2026-12-27**, package release 11: no patch change. The package depends on `ffmpeg`, through which
   libheif decodes the pictures of HEIF files that hold JPEG.
