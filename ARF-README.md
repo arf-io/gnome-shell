@@ -100,6 +100,8 @@ primary picture.
   `js/ui/liveWallpaper.js`, `src/meson.build`, `meson.options`.
 - Tested by patch 11: `solar` and `h24` only in the unit test (parsing and scheduling), `apr` and a
   truncated file also in the headless shell. GeoClue has no test in this fork.
+  [`arf/tests/test_site_picture.py`](arf/tests/README.md) compiles the decoding tool alone and decodes
+  a file of 24 JPEG pictures with it.
 
 **4. `background: Recognize live wallpapers without a file extension`**
 
