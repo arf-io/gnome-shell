@@ -345,9 +345,8 @@ Newest first. Entries above the line "Before the fork had releases" are written 
 The patches were then kept as files with the distribution's gnome-shell package. "Package release" is
 the number of that package, built on upstream 51.2.
 
-The fork's first release is made from the series on the branch `release/51.2` (19 commits), not from
-`parity/51.2`. It differs from the patches of package release 11 only by lint fixes that upstream's
-ESLint check demands, with no change of behaviour. In patch 17 (`js/ui/accentClock.js`) a local
+The fork's first release, `51.2-arf-12`, carries the same 19 patches as package release 11. It differs
+from them only by lint fixes that upstream's ESLint check demands, with no change of behaviour. In patch 17 (`js/ui/accentClock.js`) a local
 `start` is named `stepStart`, because the module exports a function `start`, and the braces around two
 single-statement branches are gone. In patches 18 and 19 (`tests/unit/dynamicWallpaper.js`) one
 callback parameter each is renamed so that it does not shadow.
