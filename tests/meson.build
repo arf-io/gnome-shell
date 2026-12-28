@@ -31,6 +31,10 @@ unit_testenv.append('GI_TYPELIB_PATH', st_typelib_path, separator: ':')
 unit_tests = {
   'asyncMutex': {},
   'breakManager': {},
+  'dynamicWallpaper': {
+    # The schedule works in local time
+    'env': { 'TZ': 'UTC' },
+  },
   'errorUtils': {},
   'extensionUtils': {},
   'fileUtils': {
@@ -143,5 +147,54 @@ foreach shell_test : shell_tests
       tests_dependencies,
     ],
     env: local_test_env,
+  )
+endforeach
+
+# Live wallpaper tests. They need their own environment: warnings are expected
+# for refused input, and the sources under test are in tests/data.
+live_wallpaper_testenv = environment()
+live_wallpaper_testenv.set('GNOME_SHELL_DATADIR', data_builddir)
+live_wallpaper_testenv.set('GNOME_SHELL_BUILDDIR', src_builddir)
+live_wallpaper_testenv.set('GNOME_SHELL_SESSION_MODE', 'user')
+live_wallpaper_testenv.set('LIVE_WALLPAPER_TEST_DATA',
+  meson.current_source_dir() / 'data' / 'live-wallpaper')
+live_wallpaper_testenv.set('LIVE_WALLPAPER_HELPER_RESOURCE',
+  meson.project_build_root() / 'js' / 'dbusServices' /
+  'org.gnome.Shell.LiveWallpaper.src.gresource')
+live_wallpaper_testenv.set('GNOME_SHELL_LIVE_WALLPAPER_HELPER',
+  meson.current_source_dir() / 'data' / 'live-wallpaper' / 'helper.js')
+live_wallpaper_testenv.set('LIVE_WALLPAPER_STILL_HELPER',
+  meson.current_source_dir() / 'data' / 'live-wallpaper' / 'still-window-helper.js')
+live_wallpaper_testenv.append('GI_TYPELIB_PATH', gvc_typelib_path, separator: ':')
+live_wallpaper_testenv.append('LD_LIBRARY_PATH', libgvc_path, separator: ':')
+
+live_wallpaper_tests = [
+  'liveWallpaper',
+  'liveWallpaperRestart',
+  'liveWallpaperStill',
+  'shaderWallpaper',
+]
+live_wallpaper_test_depends = [live_wallpaper_resources]
+if libheif_dep.found()
+  live_wallpaper_tests += 'dynamicWallpaper'
+  live_wallpaper_test_depends += dynamic_wallpaper_tool
+endif
+
+foreach test_name : live_wallpaper_tests
+  test(test_name, dbus_runner,
+    suite: 'shell',
+    args: [
+      test_tool,
+      '--headless',
+      '@0@/shell/@1@.js'.format(meson.current_source_dir(), test_name),
+    ],
+    depends: [
+      gnome_shell_binary,
+      gnome_shell_perf_helper,
+      tests_dependencies,
+      live_wallpaper_test_depends,
+    ],
+    env: live_wallpaper_testenv,
+    timeout: 180,
   )
 endforeach

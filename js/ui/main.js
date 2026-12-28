@@ -194,8 +194,56 @@ export async function start() {
     _sessionUpdated();
 }
 
+// arch-mac: the sky behind the login screen and over a new session, when arch-mac-login is
+// installed. Its module is read before anything is built, so that it can put up its first frame
+// before the screen's first paint; without it, or if it fails, the screen is GNOME's own.
+function _sceneryDoor() {
+    const scenery = GLib.getenv('ARCH_MAC_LOGIN_DIR') ?? '/usr/share/arch-mac-login';
+    const door = `${scenery}/main.js`;
+    return GLib.file_test(door, GLib.FileTest.EXISTS) ? GLib.filename_to_uri(door, null) : null;
+}
+
+let _accentClock = null;
+
+// arch-mac: the highlight steps only while interface of the Shell is on screen, and catches up
+// before a banner or an on-screen display. A fault in it must not break a menu.
+function _accentInterfaceChanged() {
+    try {
+        _accentClock?.interfaceChanged();
+    } catch (e) {
+        logError(e, 'arch-mac accent');
+    }
+}
+
+/** For what appears without a modal grab: a banner, an on-screen display. */
+export function accentCatchUp() {
+    try {
+        _accentClock?.catchUp();
+    } catch (e) {
+        logError(e, 'arch-mac accent');
+    }
+}
+
+// arch-mac: the turning highlight of org.arch-mac.look, in a person's own session. Nothing it
+// does may stop the Shell from starting.
+function _startAccentClock() {
+    if (sessionMode.isGreeter || sessionMode.currentMode === 'initial-setup')
+        return;
+
+    import('./accentClock.js')
+        .then(module => module.start())
+        .then(clock => {
+            _accentClock = clock;
+        })
+        .catch(e => logError(e, 'arch-mac accent: GNOME\'s own colour stays'));
+}
+
 /** @private */
 async function _initializeUI() {
+    const sceneryDoor = _sceneryDoor();
+    const scenery = sceneryDoor ? await import(sceneryDoor)
+        .catch(e => logError(e, 'arch-mac-login')) : null;
+
     // Ensure ShellWindowTracker and ShellAppUsage are initialized; this will
     // also initialize ShellAppSystem first. ShellAppSystem
     // needs to load all the .desktop files, and ShellWindowTracker
@@ -236,6 +284,8 @@ async function _initializeUI() {
 
     if (LoginManager.canLock())
         screenShield = new ScreenShield.ScreenShield();
+
+    _startAccentClock();
 
     inputMethod = new InputMethod.InputMethod();
     global.stage.context.get_backend().set_input_method(inputMethod);
@@ -326,6 +376,12 @@ async function _initializeUI() {
         layoutManager.connect('startup-prepared', () => {
             screenShield.showDialog();
         });
+    }
+
+    try {
+        scenery?.start();
+    } catch (e) {
+        logError(e, 'arch-mac-login');
     }
 
     let Scripting;
@@ -733,6 +789,7 @@ export function pushModal(actor, params = {}) {
     actionMode = newActionMode;
     const newFocus = actor === global.stage ? null : actor;
     global.stage.set_key_focus(newFocus);
+    _accentInterfaceChanged();
     return grab;
 }
 
@@ -791,6 +848,7 @@ export function popModal(grab) {
         }
     }
     modalActorFocusStack.splice(focusIndex, 1);
+    _accentInterfaceChanged();
 
     if (modalCount > 0)
         return;

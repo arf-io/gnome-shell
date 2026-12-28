@@ -58,7 +58,7 @@ foreach helper, dir : helpers
     install_dir: pkgdatadir,
   )
 
-  gnome.compile_resources(
+  live_wallpaper_resources = gnome.compile_resources(
     helper + '.src',
     helper + '.src.gresource.xml',
     source_dir: ['.', '..', dir, config_dir],

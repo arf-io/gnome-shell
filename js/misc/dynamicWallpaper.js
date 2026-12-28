@@ -11,6 +11,10 @@
 //   apr:   {l: frame, d: frame}
 // Frame indices count the top-level images in libheif's order.
 //
+// An h24 file with a picture for every hour or more often, each listed once and
+// their number dividing the day evenly, gets equal slots instead: 96 pictures
+// are a new one every 15 minutes (evenDay below).
+//
 // This module is pure logic (no shell state), so that it can be tested alone:
 // parsing, sun position, and the schedule (which frames to show, blended how).
 
@@ -67,7 +71,7 @@ export function parseBinaryPlist(bytes) {
         let pos = offsets[ref];
         const marker = readUInt(pos, 1);
         const type = marker >> 4;
-        let info = marker & 0xf;
+        const info = marker & 0xf;
         pos++;
 
         const readLength = () => {
@@ -82,7 +86,9 @@ export function parseBinaryPlist(bytes) {
 
         switch (type) {
         case 0x0:
-            return info === 0x8 ? false : info === 0x9 ? true : null;
+            if (info === 0x8)
+                return false;
+            return info === 0x9 ? true : null;
         case 0x1: {
             const size = 1 << info;
             if (size === 8)
@@ -273,6 +279,14 @@ function _idealTimeOfDay(altitude, azimuth) {
     return ((t % 24) + 24) % 24 / 24;
 }
 
+// From this many pictures on, an h24 file is shown one picture per equal part
+// of the day, unless the pace is 'own-times'
+const EVEN_DAY_MIN_PICTURES = 24;
+
+function _isEvenCount(n) {
+    return n >= EVEN_DAY_MIN_PICTURES && 1440 % n === 0;
+}
+
 /**
  * Turns a dynamic wallpaper into the day's keyframes: when (fraction of the
  * local day) each frame is current.
@@ -281,10 +295,13 @@ function _idealTimeOfDay(altitude, azimuth) {
  * @param {Date} date the day
  * @param {{latitude: number, longitude: number}|null} location for solar
  *   wallpapers; without it, an idealized sun path is used
+ * @param {string} [pace] 'even' or 'own-times', for h24 files
  * @returns {Array<{time: number, frame: number}>} sorted by time, consecutive
- *   duplicates merged
+ *   duplicates merged. At the 'even' pace, for an h24 file of 24 pictures or
+ *   more, each listed once and their number dividing the day: the pictures in
+ *   the order of their own times, at the starts of equal slots.
  */
-export function getKeyframes(metadata, date, location) {
+export function getKeyframes(metadata, date, location, pace = 'even') {
     let keyframes;
 
     if (metadata.kind === 'h24') {
@@ -311,7 +328,10 @@ export function getKeyframes(metadata, date, location) {
                     best = s;
                 }
             }
-            return {time: best.minute / 1440, frame};
+            // the clock's time then, which schedule() goes by: not the minutes
+            // since midnight on the days the clock jumps
+            const then = new Date(midnight + best.minute * 60000);
+            return {time: (then.getHours() * 60 + then.getMinutes()) / 1440, frame};
         });
     } else if (metadata.kind === 'solar') {
         keyframes = metadata.positions.map(({altitude, azimuth, frame}) => ({
@@ -323,6 +343,12 @@ export function getKeyframes(metadata, date, location) {
     }
 
     keyframes.sort((a, b) => a.time - b.time);
+
+    const n = keyframes.length;
+    if (metadata.kind === 'h24' && pace !== 'own-times' && _isEvenCount(n) &&
+        new Set(keyframes.map(k => k.frame)).size === n)
+        return keyframes.map(({frame}, i) => ({time: i / n, frame}));
+
     const merged = [];
     for (const keyframe of keyframes) {
         if (merged.length === 0 || merged.at(-1).frame !== keyframe.frame)
@@ -331,63 +357,46 @@ export function getKeyframes(metadata, date, location) {
     return merged;
 }
 
-// Longest crossfade into the next keyframe
-const MAX_TRANSITION = 30 / 1440;
-// How often to update the blend during a crossfade
-const TRANSITION_STEP_SECONDS = 30;
-
 /**
- * Which frames to show now.
+ * Which frame to show now.
  *
- * Each keyframe holds until a crossfade (up to 30 minutes, at most half the
- * gap) leads into the next one.
+ * Each keyframe holds, by what the clock says, until the next one replaces it
+ * without a blend: one picture is on the screen at any time.
  *
  * @param {Array<{time: number, frame: number}>} keyframes from getKeyframes()
  * @param {Date} date now
  * @returns {{from: number, to: number, progress: number, nextUpdate: number}}
- *   frames to blend (progress 0 = from only), and seconds until it changes
+ *   the frame as from and to (progress 0), and seconds until it changes
  */
 export function schedule(keyframes, date) {
-    const midnight = _localMidnight(date);
-    const now = (date.getTime() - midnight.getTime()) / 86400000;
-
     if (keyframes.length === 1) {
         const frame = keyframes[0].frame;
         return {from: frame, to: frame, progress: 0, nextUpdate: 3600};
     }
 
-    // Current keyframe: the last one at or before now (wrapping to yesterday)
+    // The clock's time, not the time passed since midnight: they differ on the
+    // days the clock jumps
+    const ms = ((date.getHours() * 60 + date.getMinutes()) * 60 +
+        date.getSeconds()) * 1000 + date.getMilliseconds();
+    const now = ms / 86400000;
+
+    // The last one at or before now, else yesterday's last. Times taken into one
+    // day are not to the last bit what they were, hence the hair
     let k = keyframes.length - 1;
     for (let i = 0; i < keyframes.length; i++) {
-        if (keyframes[i].time <= now)
+        if (keyframes[i].time <= now + 1e-9)
             k = i;
     }
-    const current = keyframes[k];
-    const next = keyframes[(k + 1) % keyframes.length];
-
-    let start = current.time;
-    if (start > now)
-        start -= 1;
-    let end = next.time;
-    while (end <= start)
-        end += 1;
-
-    const transition = Math.min(MAX_TRANSITION, (end - start) / 2);
-    const fadeStart = end - transition;
-
-    if (now < fadeStart) {
-        return {
-            from: current.frame,
-            to: current.frame,
-            progress: 0,
-            nextUpdate: Math.max(1, Math.ceil((fadeStart - now) * 86400)),
-        };
-    }
+    const {frame} = keyframes[k];
+    let next = keyframes[(k + 1) % keyframes.length].time;
+    while (next <= now + 1e-9)
+        next += 1;
 
     return {
-        from: current.frame,
-        to: next.frame,
-        progress: Math.min(1, Math.max(0, (now - fadeStart) / transition)),
-        nextUpdate: Math.min(TRANSITION_STEP_SECONDS, Math.max(1, Math.ceil((end - now) * 86400))),
+        from: frame,
+        to: frame,
+        progress: 0,
+        // less a hair, so that a whole second is not rounded up to the next
+        nextUpdate: Math.max(1, Math.ceil((next * 86400000 - ms) / 1000 - 1e-6)),
     };
 }
