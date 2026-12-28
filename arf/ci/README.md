@@ -1,7 +1,7 @@
 # Building and testing the fork
 
 `build.sh` builds the fork's mutter, builds this tree against it, and runs the tests that the patches
-add and upstream's source checks. It is what the `build` check runs
+add, the checks in [arf/tests](../tests/README.md) and upstream's source checks. It is what the `build` check runs
 ([arf-build.yml](../../.github/workflows/arf-build.yml)), in an `archlinux:base-devel` container. On GitHub's runner the job has taken six to seven minutes, about four
 of them building mutter.
 
@@ -40,6 +40,9 @@ The mutter fork (and its `gvdb` subproject), upstream's subprojects `gvc`, `jasm
 
 ## What it runs
 
+- the checks of [arf/tests](../tests/README.md), on the copy of the source before mutter is fetched:
+  `test_distribution.py`, `test_day_picture.py` and `test_site_picture.py`, each listed with the
+  count that passed;
 - upstream's `.gitlab-ci/check-potfiles.sh`, `gjs-check-syntax`, `gjs-check-potfiles` and
   `tools/run-eslint.sh`;
 - the unit test `dynamicWallpaper`;
@@ -64,6 +67,7 @@ Exit status:
 
 - Upstream's other shell and unit tests. The patches change code that they cover; this check does not
   tell whether they still pass.
-- Anything for patches 15, 16 and 17 (a replaced wallpaper file, the login scenery, the turning
-  highlight): the fork has no test for them. Patches 1 to 3 and 19 are tested only in part; see
-  [ARF-README.md](../../ARF-README.md).
+- Anything for patch 15 (a replaced wallpaper file): the fork has no test for it.
+- The login scenery and the turning highlight (patches 16 and 17) in a running shell: `arf/tests`
+  only reads source lines of them.
+- Patches 1 to 3 and 19 are tested only in part; see [ARF-README.md](../../ARF-README.md).

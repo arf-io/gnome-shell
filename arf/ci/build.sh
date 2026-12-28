@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the fork's mutter and this fork's GNOME Shell against it, run the tests
-# that the shell's patches add and upstream's source checks. For Arch Linux.
+# that the shell's patches add, the checks in arf/tests and upstream's source
+# checks. For Arch Linux.
 #
 #   arf/ci/build.sh --deps        print the packages needed, one per line
 #   arf/ci/build.sh [--mutter-ref REF] [BUILD_DIR]
@@ -132,8 +133,8 @@ summary () {
   echo "mutter: ${mutter_commit:-not fetched} ($mutter_ref of $mutter_url)"
   printf '%s\n' "${results[@]}"
   ((${#notes[@]} == 0)) || printf '%s\n' "${notes[@]}"
-  echo 'Patches 15, 16 and 17 have no test in this fork (6 and 14 change only the build),'
-  echo 'and patches 1 to 3 and 19 only in part: nothing above says anything about the rest.'
+  echo 'Patch 15 has no test in this fork (6 and 14 change only the build). Of patches 16 and 17'
+  echo 'arf/tests only reads source lines, and patches 1 to 3 and 19 are tested only in part.'
   if ((failed)); then
     echo 'RESULT: FAILED'
   else
@@ -184,6 +185,24 @@ export XDG_CONFIG_HOME=$out/home/.config
 export XDG_DATA_HOME=$out/home/.local/share
 export PYTHONDONTWRITEBYTECODE=1
 export PATH=/usr/bin:$PATH
+
+# The checks of arf/tests, on the copy of the source: they need neither mutter
+# nor a build, so a failure is seen early. The last line of each counts what
+# passed; without that line it did not finish.
+echo '== Checks of arf/tests'
+for check in distribution day_picture site_picture; do
+  name="arf/tests/test_$check.py"
+  echo "-- $name"
+  checklog=$out/tmp/$check.log
+  status=0
+  python3 -B "$src/$name" "$src" 2>&1 | tee "$checklog" || status=$?
+  total=$(sed -n 's|^\([0-9]*/[0-9]*\) passed$|\1|p' "$checklog")
+  if ((status == 0)) && [[ -n $total ]]; then
+    record passed "$name" "$total"
+  else
+    record FAILED "$name" "${total:-it did not finish, status $status}"
+  fi
+done
 
 # Upstream's review jobs. They come before the subprojects are put into the
 # copy: they are about the shell's own files.

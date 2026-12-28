@@ -1,0 +1,39 @@
+diff --git a/js/ui/main.js b/js/ui/main.js
+index 87e17f3..1a76ad8 100644
+--- a/js/ui/main.js
++++ b/js/ui/main.js
+@@ -194,8 +194,21 @@ export async function start() {
+     _sessionUpdated();
+ }
+ 
++// arch-mac: the sky behind the login screen and over a new session, when arch-mac-login is
++// installed. Its module is read before anything is built, so that it can put up its first frame
++// before the screen's first paint; without it, or if it fails, the screen is GNOME's own.
++function _sceneryDoor() {
++    const scenery = GLib.getenv('ARCH_MAC_LOGIN_DIR') ?? '/usr/share/arch-mac-login';
++    const door = `${scenery}/main.js`;
++    return GLib.file_test(door, GLib.FileTest.EXISTS) ? GLib.filename_to_uri(door, null) : null;
++}
++
+ /** @private */
+ async function _initializeUI() {
++    const sceneryDoor = _sceneryDoor();
++    const scenery = sceneryDoor ? await import(sceneryDoor)
++        .catch(e => logError(e, 'arch-mac-login')) : null;
++
+     // Ensure ShellWindowTracker and ShellAppUsage are initialized; this will
+     // also initialize ShellAppSystem first. ShellAppSystem
+     // needs to load all the .desktop files, and ShellWindowTracker
+@@ -328,6 +341,12 @@ async function _initializeUI() {
+         });
+     }
+ 
++    try {
++        scenery?.start();
++    } catch (e) {
++        logError(e, 'arch-mac-login');
++    }
++
+     let Scripting;
+     let perfModule;
+     const {automationScript} = global;

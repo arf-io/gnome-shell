@@ -95,7 +95,7 @@ Put back **all** of the patch's change to that file, including the parts that di
      `accent.js`, `/usr/share/arch-mac-login/main.js` with `start()`), and the keys of
      `$XDG_RUNTIME_DIR/arch-mac-look/shell-accent.json`.
    - `js/misc/dynamicWallpaper.js` with `parseMetadata()`, `getKeyframes()` and `schedule()`. The
-     distribution's tests run this module alone under `gjs`, so it must load without the shell's
+     checks in `arf/tests/` run this module alone under `gjs`, so it must load without the shell's
      modules.
    - The environment variables `ARCH_MAC_LOOK_DIR` and `ARCH_MAC_LOGIN_DIR`, which the
      distribution's tests use to point the shell at other copies of those files.
@@ -131,10 +131,14 @@ person.
   them, and say so.
 - Add tests for what your adaptation changed.
 - A test that was skipped has not passed. Report it as skipped.
-- Patches 15, 16 and 17 (a replaced wallpaper file, the login scenery, the turning highlight) and the
-  `js/ui/background.js` part of patch 19 have no test in this fork, and patches 6 and 14 change only the
-  build. Passing tests say nothing about the former. Read their adapted code with extra care and say in
-  the note what was not tested.
+- The distribution's checks in `arf/tests/` must pass too (see
+  [arf/tests/README.md](arf/tests/README.md)). Several of them match source text. If the adapted code
+  is right and no longer matches, change the check with the fork's own files and say why; do not
+  remove what it protects.
+- Patch 15 (a replaced wallpaper file) has no test in this fork. Patches 16 and 17 (the login scenery,
+  the turning highlight) and the `js/ui/background.js` part of patch 19 are only read as text, never
+  run. Patches 6 and 14 change only the build. Passing tests say little or nothing about the former.
+  Read their adapted code with extra care and say in the note what was not tested.
 - The same holds for what the tests of patches 1 to 3 leave out: the lock screen's still copy, the
   pause when locked, on battery or covered, pointer input to a web page, several monitors, the shader's
   frame rate and scale limits, and GeoClue.

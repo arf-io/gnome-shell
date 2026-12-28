@@ -211,7 +211,8 @@ screen is built, and call its `start()` once it is, before the first paint. With
 import or the call fails, the shell is as before. `ARCH_MAC_LOGIN_DIR` names another directory.
 
 - Areas: `js/ui/main.js`.
-- No test in this fork.
+- No test runs it. [`arf/tests/test_distribution.py`](arf/tests/README.md) reads in `js/ui/main.js`
+  that the hook's lines and the directory are there.
 
 ### The turning highlight
 
@@ -230,8 +231,10 @@ from the distribution.
   `$XDG_RUNTIME_DIR/arch-mac-look/shell-accent.json` with what the shell measured.
 - Areas: `src/st/st-theme-context.c` and `.h`, `js/ui/accentClock.js`, `js/ui/main.js`,
   `js/ui/messageTray.js`, `js/ui/osdWindow.js`.
-- No test in this fork. The distribution has a test in a headless shell, with the built packages, that
-  reads the colour back and counts the steps and wake-ups.
+- No test in this fork runs it: [`arf/tests/test_distribution.py`](arf/tests/README.md) only reads
+  that the schema's name is in `js/ui/accentClock.js` and that `js/ui/main.js` names `accentClock`.
+  The distribution has a test in a headless shell, with the built packages, that reads the colour
+  back and counts the steps and wake-ups.
 - Differs from the package's patch by lint fixes in `js/ui/accentClock.js` (see "Before the fork had
   releases").
 
@@ -256,11 +259,13 @@ any more. A call that a later one has overtaken no longer sets its picture.
 
 - Areas: `js/misc/dynamicWallpaper.js`, `js/ui/background.js`.
 - The choice and the lack of blends are tested by the unit test `dynamicWallpaper`. What this patch
-  changes in `js/ui/background.js` (reading the key, the overtaken call) has no test in this fork.
+  changes in `js/ui/background.js` has no test that runs it:
+  [`arf/tests/test_day_picture.py`](arf/tests/README.md) reads that the key is read and a change
+  shown, and nothing checks the overtaken call.
 - Differs from the package's patch by a lint fix in the unit test (see "Before the fork had releases").
 
-The distribution's test suite also checks its own copy of the choice of picture (patches 3, 18 and 19)
-against this code.
+`arf/tests/test_day_picture.py` holds the choice of picture (patches 3, 18 and 19) to recorded
+answers that the distribution's own copy of the choice, in its terminal chooser, is held to as well.
 
 ## How this fork relates to the others
 
